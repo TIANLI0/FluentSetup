@@ -393,6 +393,12 @@ Check 'switch to variant b: a-only files removed, b files installed, shared kept
     $code -eq 0 -and -not (Test-Path "$installDir\only-a.txt") -and (Test-Path "$installDir\only-b.dll") -and (Test-Path "$installDir\common.txt") -and
     (Get-Content "$installDir\differs.txt") -eq 'built for B (longer)' -and (Get-ItemProperty $arpKey).FluentSetupVariant -eq 'b' }
 Check 'close command ran against the running app before files were replaced' { $switchLog -match 'Asking the app to exit' -and -not (Get-Process DemoApp -ErrorAction SilentlyContinue) }
+# A file of variant a that no record lists (left by an adopted Inno install of the a build) goes; other files stay.
+'stale runtime A' | Set-Content "$installDir\only-a.txt"; 'not ours' | Set-Content "$installDir\user-note.txt"
+$code = Run-Setup $vsetup @('/quiet', '/variant', 'b') 'variant-unrecorded'
+Check 'variant b again: unrecorded a-only file removed, unknown file kept' {
+    $code -eq 0 -and -not (Test-Path "$installDir\only-a.txt") -and (Test-Path "$installDir\user-note.txt") -and (Test-Path "$installDir\only-b.dll") }
+Remove-Item "$installDir\user-note.txt" -ErrorAction SilentlyContinue
 Remove-Existing
 Check 'uninstall removed the startup entry' { $null -eq (Get-ItemProperty $runKey).'FluentSetupE2E-Startup' }
 Get-Process DemoApp -ErrorAction SilentlyContinue | Stop-Process -Force

@@ -150,7 +150,9 @@ How it works:
 - **Install time.** The first page shows a *Runtime* choice when the package has more than one variant;
   `Setup.exe /variant <id>` selects one from the command line (also in quiet mode) and always wins. With
   `variantSelection: "user"` an update keeps the variant that is installed unless another one is chosen. Switching
-  variants removes the files the new choice does not need.
+  variants removes the files the new choice does not need, including files of the other variants that no install
+  record lists (left by an adopted Inno Setup or NSIS install of that build, for example a self-contained .NET
+  runtime that would otherwise make a framework-dependent build start app-local and fail).
 - **Automatic selection (`variantSelection: "auto"`).** Setup pre-selects the first variant other than the default
   whose requirements limited to it (`requirements.*.variants`) are all on the PC already; otherwise the default, which
   is the fallback. Only variants the PC can run without installing anything are offered, so the *Runtime* choice

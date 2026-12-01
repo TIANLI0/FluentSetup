@@ -1685,6 +1685,30 @@ Outcome Engine::Install(const InstallOptions& options, IProgressSink& sink, cons
                 }
             }
         }
+        // Files of the variants not chosen that no install record lists: left by an adopted Inno/NSIS install, or by an
+        // install whose record predates them. They are the package's own files, so they go like those the record lists.
+        // Without this, an Inno-installed self-contained .NET build updated to the framework-dependent variant keeps its
+        // hostfxr.dll / coreclr.dll, and the apphost then runs app-local and finds no framework (0x80008096).
+        if (!pkg_.variants.empty()) {
+            std::unordered_set<std::wstring> swept;
+            for (const auto& f : pkg_.payload.files) {
+                if (Selected(f) || f.preserve) continue;
+                const std::wstring key = ToLower(f.path);
+                if (newSet.count(key) || !swept.insert(key).second) continue;
+                const std::wstring target = path::Join(dir, f.path);
+                if (!fs::Exists(target) || fs::IsLinkLike(target) || fs::IsDirectory(target) || fs::HasLinkInPath(path::Parent(target))) continue;
+                const std::wstring saved = path::Join(backup, L"~variant\\" + f.path);
+                fs::CreateDirectories(path::Parent(saved));
+                journal->Backup(target, saved);
+                const DWORD attrs = fs::Attributes(target);
+                if (attrs & FILE_ATTRIBUTE_READONLY) ::SetFileAttributesW(path::Long(target).c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
+                if (const DWORD e = fs::Move(target, saved)) {
+                    if (!InUse(e) || !pkg_.ext.rebootForLockedFiles || !security::IsElevated()) ThrowMove(e, L"Cannot remove obsolete file " + target);
+                    pendingDelete_.push_back(target);
+                }
+                log::Info(L"Removed unrecorded file of variant %S: %s", f.variant.c_str(), f.path.c_str());
+            }
+        }
         // install.cleanup.removeFiles: leftovers no install record knows about, e.g. the uninstaller of the Inno Setup
         // or NSIS installation this one adopted ("unins000.exe"). Journaled like any other change, so a rollback puts
         // them back.
