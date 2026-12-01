@@ -3,6 +3,15 @@
 All notable changes to FluentSetup are listed here. Versions follow [Semantic Versioning](https://semver.org/); the
 release workflow publishes the section of the pushed tag as the release notes.
 
+## [1.6.1] - 2026-12-01
+
+### Fixed
+
+- Installing one variant now also removes files of the other variants that no install record lists, e.g. the .NET
+  runtime of a self-contained build installed by an adopted Inno Setup install. Before, updating such an install to
+  the framework-dependent variant left `hostfxr.dll` / `coreclr.dll` next to the app, which then started app-local and
+  failed with "You must install or update .NET" (0x80008096). Unknown files and `preserve` files are not touched.
+
 ## [1.6.0] - 2026-11-23
 
 ### Security
