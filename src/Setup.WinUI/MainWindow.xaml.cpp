@@ -426,7 +426,10 @@ void MainWindow::OnLanguageChanged(IInspectable const&, SelectionChangedEventArg
     auto item = LanguageCombo().SelectedItem().try_as<ComboBoxItem>();
     if (!item) return;
     const std::wstring tag(winrt::unbox_value<winrt::hstring>(item.Tag()));
-    if (fsetup::EqualsIgnoreCase(tag, Hello()["language"].asWide())) return;
+    // Compared with what was asked for last, not with the language shown: choosing A, then back to the original language
+    // before A's answer arrives, must still send the second request.
+    if (fsetup::EqualsIgnoreCase(tag, requestedLanguage_.empty() ? Hello()["language"].asWide() : requestedLanguage_)) return;
+    requestedLanguage_ = tag;
     Value m;
     m.set("t", "setLanguage");
     m.set("tag", tag);

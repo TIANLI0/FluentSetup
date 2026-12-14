@@ -118,6 +118,7 @@ private:
     bool repairing_ = false;  // the progress/result pages are about a repair (modify mode)
     bool operationStarted_ = false;  // the operation was started once (a retry after a failure keeps the language)
     bool populatingLanguage_ = false;  // FillLanguages is changing the picker's selection: not a user choice
+    std::wstring requestedLanguage_;  // the last tag sent with setLanguage (the answer may still be on its way)
     std::vector<InputField> inputs_;
     std::vector<winrt::Microsoft::UI::Xaml::Controls::HyperlinkButton> linkButtons_;
     std::vector<double> linkWidths_;
