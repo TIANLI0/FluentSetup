@@ -107,6 +107,9 @@ public sealed partial class MainViewModel
     [ObservableProperty] public partial int LicenseModeIndex { get; set; }
     [ObservableProperty] public partial int LicenseStyleIndex { get; set; }
     [ObservableProperty] public partial string LicensesText { get; set; } = "";
+    /// <summary>ui.languages, one tag per line.</summary>
+    [ObservableProperty] public partial string LanguagesText { get; set; } = "";
+    [ObservableProperty] public partial bool LanguagePicker { get; set; } = true;
     [ObservableProperty] public partial string LocalizationFolder { get; set; } = "";
     [ObservableProperty] public partial string StringsText { get; set; } = "";
 
@@ -227,6 +230,8 @@ public sealed partial class MainViewModel
         LicenseModeIndex = TextForms.Find(LicenseModes, p.Ui.LicenseMode);
         LicenseStyleIndex = TextForms.Find(LicenseStyles, p.Ui.LicenseStyle);
         LicensesText = TextForms.Localized(p.Ui.Licenses);
+        LanguagesText = TextForms.Lines(p.Ui.Languages);
+        LanguagePicker = p.Ui.LanguagePicker;
         LocalizationFolder = p.Ui.Localization ?? "";
         StringsText = TextForms.Strings(p.Ui.Strings);
 
@@ -324,6 +329,8 @@ public sealed partial class MainViewModel
         p.Ui.LicenseStyle = TextForms.Pick(LicenseStyles, LicenseStyleIndex, p.Ui.LicenseStyle);
         p.App.Links = LinkRows.Select(l => l.ToModel()).ToList();
         p.Ui.Licenses = TextForms.FromLocalized(LicensesText, p.Ui.Licenses);
+        p.Ui.Languages = TextForms.FromLines(LanguagesText, p.Ui.Languages);
+        p.Ui.LanguagePicker = LanguagePicker;
         p.Ui.Localization = TextForms.Keep(LocalizationFolder, p.Ui.Localization);
         p.Ui.Strings = TextForms.FromStrings(StringsText, p.Ui.Strings);
 

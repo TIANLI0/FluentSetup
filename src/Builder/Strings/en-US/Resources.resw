@@ -957,6 +957,10 @@ MyApp*.dll</value></data>
   <data name="AppearanceLicenseStyleTitle.Text" xml:space="preserve"><value>How the license is accepted</value></data>
   <data name="AppearanceLicenseStyleDescription.Text" xml:space="preserve"><value>A separate license page, or one line with a link on the first page.</value></data>
   <data name="AppearanceLicenseStyleCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>How the license is accepted</value></data>
+  <data name="AppearanceLanguagePickerTitle.Text" xml:space="preserve"><value>Language picker</value></data>
+  <data name="AppearanceLanguagePickerDescription.Text" xml:space="preserve"><value>Lets the user change the installer language on the first page. The list below limits the languages offered (one tag per line); empty = every built-in language and the ones with package strings.</value></data>
+  <data name="AppearanceLanguagePickerToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Show the language picker</value></data>
+  <data name="AppearanceLanguagesBox.Header" xml:space="preserve"><value>Offered languages (one tag per line: en-US, ru-RU)</value></data>
   <data name="LicenseStylePage.Content" xml:space="preserve"><value>License page with an "I accept" box</value></data>
   <data name="LicenseStyleInline.Content" xml:space="preserve"><value>One step: "By installing, you accept the license terms" on the first page</value></data>
   <data name="BuildRunSetup.Content" xml:space="preserve"><value>Run setup</value></data>
@@ -1251,6 +1255,10 @@ Save anyway?</value></data>
   <data name="Diag_FS1304_caa00382" xml:space="preserve"><value>Default language must be auto or a language tag such as zh-CN.</value></data>
   <data name="Diag_FS1311_fb4a57a7" xml:space="preserve"><value>Use firstInstall or always.</value></data>
   <data name="Diag_FS1315_3ebf8175" xml:space="preserve"><value>Use page or inline.</value></data>
+  <data name="Diag_FS1316_a1726e54" xml:space="preserve"><value>'{0}' is not a language tag such as en-US or ru-RU.</value></data>
+  <data name="Diag_FS1316_028d68e6" xml:space="preserve"><value>'{0}' is not a built-in installer language ({1}) and the project has no strings for it (ui.strings or ui.localization).</value></data>
+  <data name="Diag_FS1317_d6c280f2" xml:space="preserve"><value>'{0}' is listed twice.</value></data>
+  <data name="Diag_FS1318_31b88a68" xml:space="preserve"><value>'{0}' is not in ui.languages, so it is ignored; the installer picks from the listed languages.</value></data>
   <data name="Diag_FS1305_31b8f65d" xml:space="preserve"><value>License file not found: {0}</value></data>
   <data name="Diag_FS1307_fcfa0aa4" xml:space="preserve"><value>Strings for '{0}' are ignored: '{1}' is not a language tag such as en-US, zh-CN or fr-FR.</value></data>
   <data name="Diag_FS1308_34c49ea2" xml:space="preserve"><value>Text is longer than {0} characters.</value></data>

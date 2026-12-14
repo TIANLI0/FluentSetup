@@ -157,6 +157,19 @@
                         <Button Grid.Column="2" x:Uid="FilesBrowse" Command="{x:Bind VM.BrowseLocalizationCommand}" VerticalAlignment="Center" />
                     </Grid>
                 </Border>
+                <Border Style="{StaticResource RowCardStyle}">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE774;" Style="{StaticResource RowIconStyle}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Uid="AppearanceLanguagePickerTitle" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock x:Uid="AppearanceLanguagePickerDescription" Style="{StaticResource RowDescriptionStyle}" />
+                            <TextBox x:Uid="AppearanceLanguagesBox" Text="{x:Bind VM.LanguagesText, Mode=TwoWay}" MinHeight="64" Margin="0,8,0,0" Style="{StaticResource LinesBoxStyle}" />
+                            <TextBlock Text="{x:Bind VM.Errors.UiLanguages, Mode=OneWay}" Style="{StaticResource FieldErrorStyle}" Visibility="{x:Bind local:Converters.VisibleIfText(VM.Errors.UiLanguages), Mode=OneWay}" />
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="2" IsOn="{x:Bind VM.LanguagePicker, Mode=TwoWay}" VerticalAlignment="Top" MinWidth="0" x:Uid="AppearanceLanguagePickerToggle" />
+                    </Grid>
+                </Border>
                 <Border Style="{StaticResource RowCardStyle}" Padding="20,16,20,20">
                     <StackPanel Spacing="16">
                         <TextBox x:Uid="AppearanceLicensesBox" Text="{x:Bind VM.LicensesText, Mode=TwoWay}" MinHeight="64" Style="{StaticResource LinesBoxStyle}" />
