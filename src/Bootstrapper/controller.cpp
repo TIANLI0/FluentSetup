@@ -48,7 +48,7 @@ bool IsRetryable(ErrorCode code) noexcept {
 }
 
 Controller::Controller(const install::Package& pkg, const archive::Container& container, Mode mode,
-                       const Strings& strings, const Args& args, std::wstring logPath)
+                       Strings& strings, const Args& args, std::wstring logPath)
     : pkg_(pkg), container_(container), mode_(mode), strings_(strings), args_(args), logPath_(std::move(logPath)) {
     doneEvent_.reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
     install::Engine engine(pkg_, container_);
@@ -120,6 +120,7 @@ install::InstallOptions Controller::DefaultOptions() const {
     if (!args_.installDir.empty() && !existing_.product && pkg_.allowCustomDir) o.installDir = args_.installDir;
     o.sourcePackage = args_.sourcePackage;  // the engine records it only if it is identical to this file
     o.updateChannel = args_.channel;        // /channel: recorded, later update checks follow it
+    o.language = strings_.Language();       // recorded: uninstall.exe and /modify open in the language of the install
     o.desktopShortcut = install::OfferDefault(pkg_.desktopShortcut);
     o.startMenuShortcut = install::OfferDefault(pkg_.startMenuShortcut);
     if (args_.desktopShortcut && install::OfferVisible(pkg_.desktopShortcut)) o.desktopShortcut = *args_.desktopShortcut;
@@ -265,6 +266,7 @@ bool Controller::SanitizeOptions(const json::Value& v, install::InstallOptions& 
     if (!engine.ScopeAllowed(out.scope)) return false;
     if (existing_.product && out.scope != existing_.product->scope) return false;
     const install::InstallOptions defaults = DefaultOptions();
+    out.language = defaults.language;  // the session's language, never a value a front end sends
     // The variant the user ended up with counts as theirs only when it differs from what setup picked; with "auto" the
     // front end may only pick one this PC can run.
     if (out.variant.empty() || out.variant == defaults.variant) out.variantChosen = defaults.variantChosen;
@@ -447,6 +449,18 @@ json::Value Controller::Hello(const std::wstring& iconPath, const std::wstring& 
         const std::string tag = install::ClosestLanguage(WideToUtf8(strings_.Language()), tags);
         ui.set("licenseText", tag.empty() ? u["license"].asString() : u["licenses"][tag].asString());
     }
+    // The first-page language picker: endonyms in the project's order. The label is not translated on purpose.
+    ui.set("languagePicker", LanguagePicker());
+    json::Value languages = json::Value::MakeArray();
+    if (LanguagePicker()) {
+        for (const auto& l : strings_.Offered()) {
+            json::Value item;
+            item.set("tag", l.tag);
+            item.set("name", l.name);
+            languages.push(item);
+        }
+    }
+    ui.set("languages", languages);
     h.set("ui", ui);
 
     json::Value opts;
@@ -692,6 +706,18 @@ bool Controller::Started() const {
 bool Controller::Running() const {
     std::lock_guard lock(mutex_);
     return running_;
+}
+
+bool Controller::LanguagePicker() const {
+    return mode_ == Mode::Install && strings_.Offered().size() > 1 && pkg_.ui["languagePicker"].asBool(true);
+}
+
+bool Controller::SetLanguage(const std::wstring& tag) {
+    if (!LanguagePicker() || Started()) return false;
+    if (EqualsIgnoreCase(tag, strings_.Language())) return true;
+    if (!strings_.SetLanguage(tag)) return false;
+    log::Info(L"UI language changed to %s", strings_.Language().c_str());
+    return true;
 }
 
 bool Controller::WaitDone(DWORD ms) const { return ::WaitForSingleObject(doneEvent_.get(), ms) == WAIT_OBJECT_0; }

@@ -37,7 +37,7 @@ public:
 
 class Controller {
 public:
-    Controller(const install::Package& pkg, const archive::Container& container, Mode mode, const Strings& strings,
+    Controller(const install::Package& pkg, const archive::Container& container, Mode mode, Strings& strings,
                const Args& args, std::wstring logPath);
     ~Controller();
     Controller(const Controller&) = delete;
@@ -53,6 +53,13 @@ public:
     // The "hello" document shared by both front ends (see shared/protocols/ui-protocol.md). bannerPath: the extracted
     // ui.banner file (WinUI); the Win32 front end reads the banner with ReadFrontendFile instead.
     [[nodiscard]] json::Value Hello(const std::wstring& iconPath, const std::wstring& bannerPath = {}) const;
+    // Whether the first page offers the language picker: an install of a package whose ui.languages names more than
+    // one language, unless ui.languagePicker is false.
+    [[nodiscard]] bool LanguagePicker() const;
+    // The picker's choice: switches the UI language of this session (hello, messages, worker log, the language recorded
+    // for uninstall.exe). Only before the operation starts and only to an offered language; false otherwise. The front
+    // end then asks for a fresh Hello().
+    bool SetLanguage(const std::wstring& tag);
     // Reply to a "checkPath" request: {t:"pathCheck", path, normalized, ok, message, requiredBytes, freeBytes}.
     [[nodiscard]] json::Value CheckPath(const std::wstring& dir, install::Scope scope) const;
     // Reply to a "checkInput" request: {t:"inputCheck", id, value, ok, message} (message localized, empty when ok).
@@ -133,7 +140,7 @@ private:
     const install::Package& pkg_;
     const archive::Container& container_;
     Mode mode_;
-    const Strings& strings_;
+    Strings& strings_;
     const Args& args_;
     std::wstring logPath_;
     install::Existing existing_;

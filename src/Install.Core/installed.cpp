@@ -74,6 +74,7 @@ std::optional<InstalledProduct> QueryInstalled(const std::wstring& appId, Scope 
     p.recordSha256 = ReadString(key.get(), L"FluentSetupRecordSha256");
     p.variant = WideToUtf8(ReadString(key.get(), L"FluentSetupVariant")).substr(0, 32);
     p.variantChosen = ReadDword(key.get(), L"FluentSetupVariantChosen") == 1;
+    if (const std::wstring language = ReadString(key.get(), L"FluentSetupLanguage"); IsLanguageTagName(language)) p.language = language;
     std::wstring normalized;
     if (path::ValidateAbsoluteSyntax(p.installDir, normalized) == path::Problem::None) p.installDir = normalized;
     return p;
@@ -138,6 +139,13 @@ bool IsUpdateChannelName(std::wstring_view name) noexcept {
     return std::all_of(name.begin(), name.end(), [](wchar_t c) { return (c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'-'; });
 }
 
+bool IsLanguageTagName(std::wstring_view tag) noexcept {
+    if (tag.size() < 2 || tag.size() > 35 || tag.front() == L'-' || tag.back() == L'-') return false;
+    return std::all_of(tag.begin(), tag.end(), [](wchar_t c) {
+        return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L'-';
+    });
+}
+
 json::Value RecordToJson(const InstallRecord& r) {
     json::Value v;
     v.set("format", 1);
@@ -179,6 +187,7 @@ json::Value RecordToJson(const InstallRecord& r) {
         v.set("sourcePackage", source);
     }
     if (!r.updateChannel.empty()) v.set("updateChannel", r.updateChannel);
+    if (!r.uiLanguage.empty()) v.set("uiLanguage", r.uiLanguage);
     json::Value registry = json::Value::MakeArray();
     for (const auto& item : r.registry) {
         json::Value e;
@@ -264,6 +273,8 @@ InstallRecord RecordFromJson(const json::Value& v) {
     }
     // Absent unless Setup.exe or an update ran with /channel (versions after FluentSetup 1.5.0).
     if (const std::wstring channel = v["updateChannel"].asWide(); IsUpdateChannelName(channel)) r.updateChannel = channel;
+    // Absent in records of versions before the language picker; an invalid value is ignored, not an error.
+    if (const std::wstring language = v["uiLanguage"].asWide(); IsLanguageTagName(language)) r.uiLanguage = language;
     if (v["registry"].array().size() > 1024) throw bad(L"registry");
     for (const auto& e : v["registry"].array()) {
         RegistryItem item;
@@ -436,6 +447,8 @@ void WriteArp(const std::wstring& appId, Scope scope, const ArpEntry& e) {
     else ::RegDeleteValueW(key.get(), L"FluentSetupVariant");
     if (e.variantChosen) SetDword(key.get(), L"FluentSetupVariantChosen", 1);
     else ::RegDeleteValueW(key.get(), L"FluentSetupVariantChosen");
+    if (IsLanguageTagName(e.language)) SetString(key.get(), L"FluentSetupLanguage", e.language);
+    else ::RegDeleteValueW(key.get(), L"FluentSetupLanguage");
 }
 
 void UpdateArpRecordHash(const std::wstring& appId, Scope scope, const std::wstring& recordSha256) {

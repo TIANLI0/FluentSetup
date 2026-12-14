@@ -12,6 +12,7 @@
 #include "Common/path.h"
 #include "Common/security.h"
 #include "Common/text.h"
+#include "Install.Core/installed.h"
 #include "Install.Core/package.h"
 #include "Install.Worker/worker.h"
 #include "Setup.Win32/fallback_ui.h"
@@ -240,8 +241,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         packageError = f.detail();
     }
 
+    // The language of the install: uninstall.exe and /modify open in the language the user installed in. An explicit
+    // /lang still wins. Setup.exe itself (install, update) starts from the Windows language as usual.
+    std::wstring language = argsOk ? args.language : std::wstring();
+    if (language.empty() && argsOk && !args.worker && !pkg.appId.empty() &&
+        (args.uninstall || args.modify || args.repair || pkg.IsUninstaller())) {
+        if (const auto installed = install::FindInstalled(pkg.appId)) language = installed->language;
+    }
+    std::vector<std::wstring> offered;
+    for (const auto& l : pkg.ui["languages"].array()) offered.push_back(l.asWide());
     boot::Strings strings;
-    strings.Load(argsOk ? args.language : std::wstring(), pkg.ui["defaultLanguage"].asWide(), pkg.ui["strings"]);
+    strings.Load(language, pkg.ui["defaultLanguage"].asWide(), pkg.ui["strings"], offered);
     const std::wstring appName = pkg.name.empty() ? path::FileName(self) : pkg.name;
     const bool updateMode = argsOk && (args.checkUpdate || args.installUpdate);
     const bool modifyMode = argsOk && !updateMode && (args.modify || args.repair);
