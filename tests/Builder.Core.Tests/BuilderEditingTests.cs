@@ -266,6 +266,34 @@ public class BuilderEditingTests
         }
     }
 
+    /// <summary>The language list messages (FS1316-FS1318) have English and Chinese Builder strings too.</summary>
+    [Fact]
+    public void LanguageListMessages_HaveBuilderTranslations()
+    {
+        var en = Resw("en-US");
+        var zh = Resw("zh-CN");
+        var dir = Directory.CreateTempSubdirectory("fs-diag-").FullName;
+        try
+        {
+            var p = new SetupProject();
+            p.Ui.Languages = ["en-US", "nope!", "nl-NL", "en-US"];
+            p.Ui.DefaultLanguage = "ja-JP";
+            var all = ProjectValidator.Validate(p, dir).Items.Where(d => d.Code is "FS1316" or "FS1317" or "FS1318").ToList();
+            Assert.Equal(4, all.Count);
+            foreach (var d in all)
+            {
+                var key = DiagnosticMessage.Key(d.Code, d.Template!);
+                Assert.True(en.TryGetValue(key, out var english), $"No Builder string {key} for {d}");
+                Assert.Equal(d.Template, english);
+                Assert.True(zh.ContainsKey(key), $"No Chinese string {key} for {d}");
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>All diagnostic entries of the two resource files are valid format strings with the same placeholders.</summary>
     [Fact]
     public void DiagnosticTranslations_MatchTheEnglishPlaceholders()

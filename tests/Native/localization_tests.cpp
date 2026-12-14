@@ -4,6 +4,7 @@
 
 #include "Bootstrapper/localization.h"
 #include "Install.Core/extensions.h"
+#include "Install.Core/installed.h"
 #include "Common/json.h"
 #include "Common/text.h"
 
@@ -105,4 +106,110 @@ TEST(package_texts_fall_back_to_the_same_language) {
     CHECK(t.Get(L"fr-FR", L"x") == L"Enable");
     t.byLanguage = {{"*", L"PawnIO"}, {"de-DE", L"Treiber"}};
     CHECK(t.Get(L"de-CH", L"x") == L"Treiber" && t.Get(L"ko-KR", L"x") == L"PawnIO");
+}
+
+TEST(language_list_limits_the_automatic_choice) {
+    const std::vector<std::wstring> list = {L"de-DE", L"fr-FR"};
+    const auto load = [&](const std::wstring& requested, const std::wstring& def, const json::Value& o, const std::vector<std::wstring>& l) {
+        boot::Strings s;
+        s.Load(requested, def, o, l);
+        return s;
+    };
+    // ui.defaultLanguage inside the list is used as is.
+    CHECK(load(L"", L"fr-FR", {}, list).Language() == L"fr-FR");
+    CHECK(load(L"", L"fr-CA", {}, list).Language() == L"fr-FR");
+    // Outside the list it is ignored: the result is one of the offered languages, never ja-JP.
+    {
+        const std::wstring picked = load(L"", L"ja-JP", {}, list).Language();
+        CHECK(picked == L"de-DE" || picked == L"fr-FR");
+    }
+    // Nothing matches (automatic, no Windows language in the list): the first entry.
+    {
+        const std::wstring picked = load(L"", L"auto", {}, {L"ko-KR", L"it-IT"}).Language();
+        CHECK(picked == L"ko-KR" || picked == L"it-IT");
+    }
+    // /lang is an explicit command-line choice and is not limited by the list.
+    CHECK(load(L"ja-JP", L"auto", {}, list).Language() == L"ja-JP");
+    // No list: as before.
+    CHECK(load(L"", L"ja-JP", {}, {}).Language() == L"ja-JP");
+    CHECK(load(L"", L"ja-JP", {}, {}).Offered().empty());
+    // A list of unknown languages only is the same as no list.
+    {
+        boot::Strings s;
+        s.Load(L"", L"ja-JP", {}, {L"xx-XX", L"qq"});
+        CHECK(s.Offered().empty() && s.Language() == L"ja-JP");
+    }
+}
+
+TEST(offered_languages) {
+    boot::Strings s;
+    s.Load(L"", L"de-DE", {}, {L"en-US", L"de-DE", L"ru-RU", L"zh-TW"});
+    const auto& o = s.Offered();
+    CHECK(o.size() == 4);
+    CHECK(o[0].tag == L"en-US" && o[0].name == L"English");
+    CHECK(o[1].tag == L"de-DE" && o[1].name == L"Deutsch");
+    CHECK(o[2].tag == L"ru-RU" && o[2].name == L"\u0420\u0443\u0441\u0441\u043A\u0438\u0439");
+    CHECK(o[3].tag == L"zh-TW");
+    // A regional tag resolves to its table; the same table twice and unknown tags are dropped.
+    boot::Strings r;
+    r.Load(L"", L"auto", {}, {L"de-AT", L"DE-de", L"nl-NL", L"fr-FR", L"zh-HK"});
+    CHECK(r.Offered().size() == 3);
+    CHECK(r.Offered()[0].tag == L"de-DE" && r.Offered()[1].tag == L"fr-FR" && r.Offered()[2].tag == L"zh-TW");
+    // A package language is offered with the name the package gives it (else its own tag).
+    const json::Value pkg = Overrides(R"json({"nl-NL": {"language.name": "Nederlands", "button.install": "Installeren"},
+                                              "pl-PL": {"button.install": "Instaluj"}})json");
+    boot::Strings p;
+    p.Load(L"", L"auto", pkg, {L"nl-NL", L"pl-PL", L"en-US"});
+    CHECK(p.Offered().size() == 3);
+    CHECK(p.Offered()[0].tag == L"nl-NL" && p.Offered()[0].name == L"Nederlands");
+    CHECK(p.Offered()[1].tag == L"pl-PL" && p.Offered()[1].name == L"pl-PL");
+    // The package may also rename a built-in language.
+    boot::Strings n;
+    n.Load(L"", L"auto", Overrides(R"json({"de-DE": {"language.name": "Deutsch (Schweiz)"}})json"), {L"de-DE"});
+    CHECK(n.Offered().size() == 1 && n.Offered()[0].name == L"Deutsch (Schweiz)");
+}
+
+TEST(set_language_accepts_only_offered_tags) {
+    boot::Strings s;
+    s.Load(L"", L"de-DE", {}, {L"de-DE", L"ru-RU"});
+    CHECK(s.Language() == L"de-DE");
+    const std::wstring german = s.Get("button.cancel");
+    CHECK(s.SetLanguage(L"ru-RU"));
+    CHECK(s.Language() == L"ru-RU" && s.Get("button.cancel") != german);
+    CHECK(s.Table()["language"].asWide() == L"ru-RU");
+    // Not in the list: refused and nothing changes (even for a built-in language).
+    CHECK(!s.SetLanguage(L"ja-JP") && !s.SetLanguage(L"") && !s.SetLanguage(L"nonsense"));
+    CHECK(s.Language() == L"ru-RU");
+    // Tags match case-insensitively; the offered spelling is kept.
+    CHECK(s.SetLanguage(L"DE-de") && s.Language() == L"de-DE" && s.Get("button.cancel") == german);
+    // Without a list nothing can be switched.
+    boot::Strings none;
+    none.Load(L"", L"auto", {});
+    const std::wstring before = none.Language();
+    CHECK(!none.SetLanguage(L"ru-RU") && none.Language() == before);
+    // Package strings of the language apply after a switch too.
+    boot::Strings pkg;
+    pkg.Load(L"", L"en-US", Overrides(R"json({"de-DE": {"button.cancel": "Abbrechen!"}})json"), {L"en-US", L"de-DE"});
+    CHECK(pkg.SetLanguage(L"de-DE") && pkg.Get("button.cancel") == L"Abbrechen!");
+    CHECK(pkg.SetLanguage(L"en-US") && pkg.Get("button.cancel") != L"Abbrechen!");
+}
+
+TEST(installed_language_is_a_tag_and_survives_the_record) {
+    using install::IsLanguageTagName;
+    for (const wchar_t* tag : {L"en-US", L"zh-Hant-TW", L"nl", L"x1"}) CHECK(IsLanguageTagName(tag));
+    for (const wchar_t* tag : {L"", L"e", L"-en", L"en-", L"en US", L"en_US", L"en-US\\x", L"\u0440\u0443"}) CHECK(!IsLanguageTagName(tag));
+    CHECK(!IsLanguageTagName(std::wstring(36, L'a')) && IsLanguageTagName(std::wstring(35, L'a')));
+
+    install::InstallRecord r;
+    r.appId = L"T";
+    r.installDir = L"C:\\Apps\\T";
+    r.uiLanguage = L"ru-RU";
+    CHECK(install::RecordFromJson(install::RecordToJson(r)).uiLanguage == L"ru-RU");
+    // Older records have none; a value that is not a tag is not trusted.
+    install::InstallRecord older = r;
+    older.uiLanguage.clear();
+    CHECK(install::RecordFromJson(install::RecordToJson(older)).uiLanguage.empty());
+    json::Value bad = install::RecordToJson(r);
+    bad.set("uiLanguage", "ru RU\\..");
+    CHECK(install::RecordFromJson(bad).uiLanguage.empty());
 }

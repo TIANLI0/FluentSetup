@@ -127,6 +127,20 @@ public class SchemaTests
         AssertValid(json);
     }
 
+    [Fact]
+    public void LanguageListAndPickerAreChecked()
+    {
+        var p = new SetupProject { App = new AppInfo { Id = "Contoso.Notes", Name = "Notes", Version = "1.0.0" }, Files = new FileSettings { Source = "bin" } };
+        p.Ui.Languages = ["en-US", "ru-RU"];
+        p.Ui.LanguagePicker = false;
+        AssertValid(ProjectSerializer.Serialize(p));
+
+        p.Ui.Languages = ["en-US", "en-US"];
+        Assert.NotEmpty(Errors(ProjectSerializer.Serialize(p)));
+        p.Ui.Languages = ["not a tag"];
+        Assert.NotEmpty(Errors(ProjectSerializer.Serialize(p)));
+    }
+
     /// <summary>Every property the serializer writes has a schema entry, and nullable ones accept null.</summary>
     [Fact]
     public void EveryModelPropertyIsInTheSchema()
