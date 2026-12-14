@@ -825,6 +825,10 @@ public sealed class PackageBuilder
                 w.WriteString("licenseMode", p.Ui.LicenseMode);
                 w.WriteString("licenseStyle", p.Ui.LicenseStyle);
                 w.WriteString("defaultLanguage", p.Ui.DefaultLanguage);
+                w.WriteStartArray("languages");
+                foreach (var tag in p.Ui.Languages) w.WriteStringValue(tag);
+                w.WriteEndArray();
+                w.WriteBoolean("languagePicker", p.Ui.LanguagePicker);
                 if (bannerName is not null) w.WriteString("banner", bannerName);
                 w.WriteStartObject("strings");
                 foreach (var (lang, table) in texts.Strings)

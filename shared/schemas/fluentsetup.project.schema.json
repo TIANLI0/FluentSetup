@@ -1886,7 +1886,22 @@
             }
           ],
           "default": "auto",
-          "description": "Installer language. auto = the user's Windows display languages, the first one the installer has strings for, else en-US. Built in: en-US, zh-CN, zh-TW, ja-JP, ko-KR, de-DE, fr-FR, es-ES, pt-BR, ru-RU, it-IT; a regional tag uses the table of its language (zh-HK, zh-MO, zh-Hant -> zh-TW, other zh -> zh-CN, de-AT -> de-DE, fr-CA -> fr-FR, es-MX -> es-ES, pt-PT -> pt-BR). Any other tag needs strings from the package (ui.strings or ui.localization). Setup.exe /lang overrides it."
+          "description": "Installer language. auto = the user's Windows display languages, the first one the installer has strings for, else en-US. Built in: en-US, zh-CN, zh-TW, ja-JP, ko-KR, de-DE, fr-FR, es-ES, pt-BR, ru-RU, it-IT; a regional tag uses the table of its language (zh-HK, zh-MO, zh-Hant -> zh-TW, other zh -> zh-CN, de-AT -> de-DE, fr-CA -> fr-FR, es-MX -> es-ES, pt-PT -> pt-BR). Any other tag needs strings from the package (ui.strings or ui.localization). Setup.exe /lang overrides it. With ui.languages set, the language is picked from that list only."
+        },
+        "languages": {
+          "type": "array",
+          "default": [],
+          "description": "The installer languages on offer, as tags, e.g. [\"en-US\", \"ru-RU\"]. Each must be a built-in language or one the package brings strings for (ui.strings or ui.localization), listed once (FS1316, FS1317). Empty = every built-in language and every package language, as without this property. When set, the automatic choice (ui.defaultLanguage, then the Windows display languages) looks only in this list and falls back to its first entry; Setup.exe /lang still overrides it. With more than one entry the first page shows a language picker (see languagePicker).",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8}){0,3}$"
+          },
+          "uniqueItems": true
+        },
+        "languagePicker": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the \"Language\" picker on the first page of an install when ui.languages lists more than one language. false: the list still limits the automatic choice, but the user is not asked. There is no picker in uninstall.exe or /modify; they open in the language of the install."
         },
         "strings": {
           "type": "object",

@@ -196,11 +196,42 @@ public static partial class ProjectValidator
         }
         ExtensionValidator.Validate(p, d);
         IntegrationValidator.Validate(p, projectDirectory, d);
-        Localization.Load(p, projectDirectory, d);  // reports problems in the localization folder
+        var texts = Localization.Load(p, projectDirectory, d);  // reports problems in the localization folder
+        ValidateLanguages(ui, texts, d);
 
         if (p.Signing.Enabled) SigningValidator.Validate(p.Signing, projectDirectory, d);
         ValidateUpdate(p, d);
         return d;
+    }
+
+    /// <summary>ui.languages: known tags only (a built-in language, or one with strings in ui.strings or ui.localization),
+    /// each once.</summary>
+    private static void ValidateLanguages(UiSettings ui, Localization.Texts texts, DiagnosticBag d)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < ui.Languages.Count; i++)
+        {
+            var tag = ui.Languages[i];
+            var field = $"ui.languages[{i}]";
+            if (!Localization.IsLanguageTag(tag))
+            {
+                d.Error("FS1316", field, $"'{tag}' is not a language tag such as en-US or ru-RU.");
+                continue;
+            }
+            var known = Localization.SupportedLanguages.Contains(tag, StringComparer.OrdinalIgnoreCase) ||
+                        texts.Strings.Keys.Contains(tag, StringComparer.OrdinalIgnoreCase);
+            if (!known)
+            {
+                d.Error("FS1316", field, $"'{tag}' is not a built-in installer language ({string.Join(", ", Localization.SupportedLanguages)}) and the project has no strings for it (ui.strings or ui.localization).");
+                continue;
+            }
+            if (!seen.Add(tag)) d.Error("FS1317", field, $"'{tag}' is listed twice.");
+        }
+        if (ui.Languages.Count > 0 && ui.DefaultLanguage != "auto" && Localization.IsLanguageTag(ui.DefaultLanguage) &&
+            !ui.Languages.Contains(ui.DefaultLanguage, StringComparer.OrdinalIgnoreCase))
+        {
+            d.Warning("FS1318", "ui.defaultLanguage", $"'{ui.DefaultLanguage}' is not in ui.languages, so it is ignored; the installer picks from the listed languages.");
+        }
     }
 
     [GeneratedRegex(@"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")]

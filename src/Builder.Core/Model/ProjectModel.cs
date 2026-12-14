@@ -215,6 +215,14 @@ public sealed class UiSettings
     /// <summary>auto | a built-in language (en-US, zh-CN, zh-TW, ja-JP, ko-KR, de-DE, fr-FR, es-ES, pt-BR, ru-RU, it-IT) |
     /// a language the package brings strings for.</summary>
     public string DefaultLanguage { get; set; } = "auto";
+    /// <summary>The languages the installer offers, as tags (e.g. ["en-US", "ru-RU"]); each must be a built-in language or
+    /// one the package brings strings for. Empty (default) = every built-in language and every package language, as
+    /// before. When set, the language picked from <see cref="DefaultLanguage"/> or the Windows display languages comes only
+    /// from this list (the first entry when none matches), and the first page offers the list as a picker.</summary>
+    public List<string> Languages { get; set; } = [];
+    /// <summary>Show the language picker on the first page when <see cref="Languages"/> has more than one entry (default).
+    /// false: the list still limits the automatic choice, but the user is not asked.</summary>
+    public bool LanguagePicker { get; set; } = true;
     /// <summary>Per-language overrides of installer strings, e.g. { "zh-CN": { "welcome.body": "…" } }.</summary>
     public Dictionary<string, Dictionary<string, string>> Strings { get; set; } = [];
     /// <summary>Image (.png, .jpg or .bmp, up to 1 MB; about 4:1, e.g. 960×240) shown at the top of the installer's first page.</summary>
