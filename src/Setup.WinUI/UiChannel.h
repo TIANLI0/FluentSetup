@@ -22,6 +22,10 @@ public:
     [[nodiscard]] bool preview() const noexcept { return preview_; }
     [[nodiscard]] const fsetup::json::Value& hello() const noexcept { return hello_; }
 
+    // Replaces the hello after the language picker asked for another language (UI thread only, like every reader of
+    // hello()).
+    void SetHello(fsetup::json::Value hello) { hello_ = std::move(hello); }
+
     // Blocking read of the initial hello message (real mode).
     bool ReceiveHello(DWORD timeoutMs);
 

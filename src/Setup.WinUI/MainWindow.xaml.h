@@ -24,6 +24,7 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnUpdateClick(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnScopeChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
     void OnVariantChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
+    void OnLanguageChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
     void UpdateNotice();
     const fsetup::json::Value* SelectedVariant() const;
     void OnLicenseChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -59,6 +60,11 @@ private:
     void ApplyHello();
     void ApplyStaticText();
     void UpdateInfoLines();
+    // ui.languages: the first-page picker (install only, never in the Builder preview, which has no bootstrapper).
+    [[nodiscard]] bool LanguagePickerOn() const;
+    void FillLanguages();
+    // A new hello after setLanguage: redraws every string, keeping what the user has already chosen.
+    void OnHelloChanged(fsetup::json::Value hello);
 
     void ShowPage(Page page);
     void UpdateFooter();
@@ -110,6 +116,8 @@ private:
     bool closing_ = false;
     bool dialogOpen_ = false;
     bool repairing_ = false;  // the progress/result pages are about a repair (modify mode)
+    bool operationStarted_ = false;  // the operation was started once (a retry after a failure keeps the language)
+    bool populatingLanguage_ = false;  // FillLanguages is changing the picker's selection: not a user choice
     std::vector<InputField> inputs_;
     std::vector<winrt::Microsoft::UI::Xaml::Controls::HyperlinkButton> linkButtons_;
     std::vector<double> linkWidths_;

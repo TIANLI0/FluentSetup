@@ -37,6 +37,10 @@ constexpr int kWindowHeight = 540;  // DIP
 
 const Value& Hello() { return fsui::UiChannel::Get().hello(); }
 
+// The picker's label is the same in every language on purpose (and in the Win32 front end): the row can be found
+// whatever language the installer opened in. "Language / Язык", escaped so the source encoding does not matter.
+const wchar_t kLanguageLabel[] = L"Language / \x042F\x0437\x044B\x043A";
+
 void SetVisible(UIElement const& e, bool visible) { e.Visibility(visible ? Visibility::Visible : Visibility::Collapsed); }
 
 void SetLine(TextBlock const& t, const std::wstring& text) {
@@ -256,6 +260,8 @@ void MainWindow::ApplyStaticText() {
     VersionLabel().Text(Str("label.version"));
     LocationLabelDetail().Text(Str("label.location"));
     SizeLabel().Text(Str("label.size"));
+    LanguageLabel().Text(kLanguageLabel);
+    Automation::AutomationProperties::SetName(LanguageCombo(), kLanguageLabel);
     ChangeLink().Content(box_value(Str("button.change")));
     Automation::AutomationProperties::SetName(ChangeLink(), Str("options.browseTitle"));
     ViewLogLink().Content(box_value(Str("result.viewLog")));
@@ -386,8 +392,145 @@ void MainWindow::ApplyHello() {
         if (at != std::wstring::npos && at + 3 < sentence.size()) inlines.Append(run(sentence.substr(at + 3)));
     }
     BuildLinks();
+    if (LanguagePickerOn() && LanguageCombo().Items().Size() == 0) FillLanguages();
     UpdateInfoLines();
     UpdateSpaceText();
+}
+
+bool MainWindow::LanguagePickerOn() const {
+    const Value& ui = Hello()["ui"];
+    return IsInstall() && !operationStarted_ && !fsui::UiChannel::Get().preview() && ui["languagePicker"].asBool() &&
+           ui["languages"].array().size() > 1;
+}
+
+// The items are endonyms and do not change with the language, so this runs once; the selection is the user's.
+void MainWindow::FillLanguages() {
+    populatingLanguage_ = true;
+    LanguageCombo().Items().Clear();
+    const std::wstring current = Hello()["language"].asWide();
+    int selected = -1, k = 0;
+    for (const auto& language : Hello()["ui"]["languages"].array()) {
+        ComboBoxItem item;
+        item.Content(box_value(language["name"].asWide()));
+        item.Tag(box_value(winrt::hstring(language["tag"].asWide())));
+        LanguageCombo().Items().Append(item);
+        if (fsetup::EqualsIgnoreCase(language["tag"].asWide(), current)) selected = k;
+        ++k;
+    }
+    LanguageCombo().SelectedIndex(selected);
+    populatingLanguage_ = false;
+}
+
+void MainWindow::OnLanguageChanged(IInspectable const&, SelectionChangedEventArgs const&) {
+    if (populatingLanguage_ || page_ != Page::Welcome || !LanguagePickerOn()) return;
+    auto item = LanguageCombo().SelectedItem().try_as<ComboBoxItem>();
+    if (!item) return;
+    const std::wstring tag(winrt::unbox_value<winrt::hstring>(item.Tag()));
+    if (fsetup::EqualsIgnoreCase(tag, Hello()["language"].asWide())) return;
+    Value m;
+    m.set("t", "setLanguage");
+    m.set("tag", tag);
+    fsui::UiChannel::Get().Send(m);  // answered with a new hello (HandleMessage -> OnHelloChanged)
+}
+
+void MainWindow::OnHelloChanged(Value hello) {
+    // The picker lives on the first page of an install; the answer may arrive after the user went on to the next page.
+    if (!IsInstall() || operationStarted_ || page_ == Page::Progress || page_ == Page::Result) return;
+    const Page page = page_;
+
+    // What the user has set so far. The new hello only brings the defaults, in the new language.
+    struct SavedInput {
+        std::string id;
+        std::wstring value;
+        bool touched;
+    };
+    std::vector<SavedInput> savedInputs;
+    for (const auto& field : inputs_) savedInputs.push_back({field.id, InputValue(field), field.touched});
+    std::vector<std::pair<std::string, bool>> savedChoices;
+    for (const auto& child : ChoicesPanel().Children()) {
+        if (auto box = child.try_as<CheckBox>()) {
+            savedChoices.emplace_back(winrt::to_string(winrt::unbox_value<winrt::hstring>(box.Tag())), box.IsChecked().Value());
+        }
+    }
+    const bool desktop = DesktopCheck().IsChecked().Value(), startMenu = StartMenuCheck().IsChecked().Value(),
+               launch = LaunchCheck().IsChecked().Value();
+    const std::wstring scope = scope_, dir = installDir_;
+    const std::string variant = variant_;
+    const bool pathOk = pathOk_, pathDirty = pathDirty_;
+    const uint64_t required = requiredBytes_, freeBytes = freeBytes_;
+
+    fsui::UiChannel::Get().SetHello(std::move(hello));
+    fsui::SetStringTable(Hello()["strings"]);
+    const std::wstring language = Hello()["language"].asWide();
+    if (!language.empty()) {
+        RootGrid().Language(language);  // framework strings and CJK glyph selection
+        try {
+            winrt::Microsoft::Windows::Globalization::ApplicationLanguages::PrimaryLanguageOverride(language);
+        } catch (...) {
+            // Only affects strings the framework loads from now on.
+        }
+    }
+
+    // ApplyHello appends to these, so they start empty.
+    ChoicesPanel().Children().Clear();
+    VariantRadios().Items().Clear();
+    InputsPanel().Children().Clear();
+    inputs_.clear();
+    LicenseInlineText().Inlines().Clear();
+    WelcomeInfo().IsOpen(false);
+    WelcomeDirError().IsOpen(false);
+    // The license text changed with the language: an acceptance of the old text does not carry over.
+    LicenseAccept().IsChecked(false);
+
+    ApplyStaticText();
+    ApplyHello();
+
+    scope_ = scope;
+    ScopeRadios().SelectedIndex(scope == L"machine" ? 1 : 0);
+    installDir_ = dir;
+    pathOk_ = pathOk;
+    pathDirty_ = pathDirty;
+    requiredBytes_ = required;
+    freeBytes_ = freeBytes;
+    WelcomeDirError().IsOpen(false);  // the hello's own verdict is about the default folder, not the user's
+    DesktopCheck().IsChecked(desktop);
+    StartMenuCheck().IsChecked(startMenu);
+    LaunchCheck().IsChecked(launch);
+    for (const auto& child : ChoicesPanel().Children()) {
+        auto box = child.try_as<CheckBox>();
+        if (!box || !box.IsEnabled()) continue;
+        const std::string id = winrt::to_string(winrt::unbox_value<winrt::hstring>(box.Tag()));
+        for (const auto& [savedId, value] : savedChoices) {
+            if (savedId == id) box.IsChecked(value);
+        }
+    }
+    const auto& variants = Hello()["variants"].array();
+    for (size_t i = 0; i < variants.size() && variants.size() > 1; ++i) {
+        if (variants[i]["id"].asString() == variant) VariantRadios().SelectedIndex(static_cast<int>(i));
+    }
+    variant_ = variant;
+    requiredBytes_ = required;
+    for (auto& field : inputs_) {
+        for (const auto& saved : savedInputs) {
+            if (saved.id != field.id) continue;
+            field.touched = saved.touched;  // an edited field is checked again, which also re-words its error
+            if (field.text) field.text.Text(saved.value);
+            else if (field.password) field.password.Password(saved.value);
+            else if (field.combo) {
+                for (uint32_t i = 0; i < field.combo.Items().Size(); ++i) {
+                    auto item = field.combo.Items().GetAt(i).try_as<ComboBoxItem>();
+                    if (item && std::wstring(winrt::unbox_value<winrt::hstring>(item.Tag())) == saved.value) {
+                        field.combo.SelectedIndex(static_cast<int>(i));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if (!pathOk_) RequestPathCheck(installDir_);  // the error text was in the old language
+
+    ShowPage(page);
+    if (page == Page::Welcome && LanguagePickerOn()) LanguageCombo().Focus(FocusState::Programmatic);  // still on the picker
 }
 
 namespace {
@@ -626,6 +769,9 @@ void MainWindow::ShowPage(Page page) {
                        ((page == Page::Welcome && IsInstall()) || (page == Page::Result && result_ == ResultKind::Success));
     SetVisible(LinksPanel(), links);
     SetVisible(LicenseInlineText(), page == Page::Welcome && LicenseInline());
+    const bool picker = page == Page::Welcome && LanguagePickerOn();
+    SetVisible(LanguageLabel(), picker);
+    SetVisible(LanguageCombo(), picker);
     if (page == Page::License) {
         // Inline style: the page is only for reading; installing from here accepts it like the first page says.
         SetVisible(LicenseAccept(), !LicenseInline());
@@ -806,6 +952,7 @@ winrt::fire_and_forget MainWindow::ConfirmCancel() {
 }
 
 void MainWindow::BeginProgress() {
+    operationStarted_ = true;  // the controller refuses a language change from now on
     cancelRequested_ = false;
     cancellable_ = true;
     result_ = ResultKind::None;
@@ -891,6 +1038,7 @@ void MainWindow::HandleMessage(Value message) {
     else if (type == "pathCheck") OnPathCheck(message);
     else if (type == "inputCheck") OnInputCheck(message);
     else if (type == "updateCheck") OnUpdateCheck(message);
+    else if (type == "hello") OnHelloChanged(std::move(message));  // the answer to setLanguage
 }
 
 void MainWindow::OnUpdateCheck(const Value& m) {
