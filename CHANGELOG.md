@@ -3,6 +3,18 @@
 All notable changes to FluentSetup are listed here. Versions follow [Semantic Versioning](https://semver.org/); the
 release workflow publishes the section of the pushed tag as the release notes.
 
+## [Unreleased]
+
+### Added
+
+- Language picker. On the first page of an install, a project can offer its installer languages in a drop-down; the
+  installer switches at once and the choice is kept in the install record and in Settings > Apps, so uninstall,
+  modify and repair open in the language of the install (`/lang` still wins). New project properties `ui.languages`
+  (the languages on offer, built-in or with package strings) and `ui.languagePicker` (`false` hides the picker); with
+  `ui.languages` set, `ui.defaultLanguage` and the Windows display languages pick only from the list. The Builder has
+  fields for both, and checks them (FS1316 unknown language, FS1317 listed twice, FS1318 `defaultLanguage` not in the
+  list). A package can name its own languages with `language.name` in `ui.strings`.
+
 ## [1.6.1] - 2026-12-01
 
 ### Fixed
