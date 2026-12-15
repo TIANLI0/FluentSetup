@@ -86,6 +86,7 @@ json::Value OptionsToJson(const InstallOptions& o) {
     v.set("inputs", inputs);
     if (!o.sourcePackage.empty()) v.set("sourcePackage", o.sourcePackage);
     if (!o.updateChannel.empty()) v.set("updateChannel", o.updateChannel);
+    if (!o.language.empty()) v.set("language", o.language);
     return v;
 }
 
@@ -120,6 +121,10 @@ bool OptionsFromJson(const json::Value& v, InstallOptions& o) {
     if (v.has("updateChannel")) {
         o.updateChannel = v["updateChannel"].asWide();
         if (!IsUpdateChannelName(o.updateChannel)) return false;
+    }
+    if (v.has("language")) {
+        o.language = v["language"].asWide();
+        if (!IsLanguageTagName(o.language)) return false;
     }
     return true;
 }
@@ -671,6 +676,7 @@ Existing Engine::DetectExisting() const {
 bool Engine::SanitizeOptions(InstallOptions& o) const {
     if (!ScopeAllowed(o.scope)) return false;
     if (!o.updateChannel.empty() && !IsUpdateChannelName(o.updateChannel)) return false;
+    if (!o.language.empty() && !IsLanguageTagName(o.language)) return false;
     const auto existing = FindExisting();
     if (existing && existing->scope != o.scope) return false;
     if ((!pkg_.allowCustomDir || existing) && !EqualsIgnoreCase(o.installDir, DefaultInstallDir(o.scope))) return false;
@@ -1823,6 +1829,8 @@ Outcome Engine::Install(const InstallOptions& options, IProgressSink& sink, cons
         }
         record.updateChannel = !options.updateChannel.empty() ? options.updateChannel : oldRecord ? oldRecord->updateChannel : std::wstring();
         if (!record.updateChannel.empty()) log::Info(L"Update channel: %s", record.updateChannel.c_str());
+        // The language the user installed in (picker or /lang): uninstall.exe and /modify open in it.
+        record.uiLanguage = IsLanguageTagName(options.language) ? options.language : oldRecord ? oldRecord->uiLanguage : std::wstring();
         record.registry = registry;
         record.environment = PlannedEnvironment(pkg_, options.choices, ctx);
         const std::vector<FirewallRule> firewall = machineAdmin ? PlannedFirewall(pkg_, dir, options.choices) : std::vector<FirewallRule>();
@@ -1855,6 +1863,7 @@ Outcome Engine::Install(const InstallOptions& options, IProgressSink& sink, cons
         arp.comments = pkg_.description;
         arp.variant = Utf8ToWide(variant_);
         arp.variantChosen = options.variantChosen && !variant_.empty();
+        arp.language = record.uiLanguage;
         arp.recordSha256 = Utf8ToWide(ToHex(Sha256::Of({reinterpret_cast<const uint8_t*>(recordJson.data()), recordJson.size()})));
         uint64_t installedBytes = 0;
         for (const auto& f : pkg_.payload.files) installedBytes += Selected(f) ? f.size : 0;

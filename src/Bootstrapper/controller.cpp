@@ -33,6 +33,50 @@ bool IsLockableFile(const std::wstring& rel) {
     return EqualsIgnoreCase(ext, L".exe") || EqualsIgnoreCase(ext, L".dll");
 }
 
+// A per-language text of the package (a plain string or { "en-US": ... }) for `language`, in the order of
+// LocalizedText::Get (same tag, same language in another region, "*", en-US) but without its 256-character cut.
+std::string PickText(const json::Value& v, const std::wstring& language) {
+    if (v.isString()) return v.asString();
+    if (!v.isObject()) return {};
+    std::vector<std::string> tags;
+    for (const auto& [tag, text] : v.object()) {
+        if (tag != "*" && text.isString() && !text.asString().empty()) tags.push_back(tag);
+    }
+    if (const std::string tag = install::ClosestLanguage(WideToUtf8(language), tags); !tag.empty()) return v[tag].asString();
+    if (v["*"].isString()) return v["*"].asString();
+    return v["en-US"].asString();
+}
+
+// ui.licenseList for the UI language: rows with their texts, so a language change only needs a new hello.
+json::Value LicenseListFor(const json::Value& list, const std::wstring& language) {
+    json::Value out;
+    json::Value groups = json::Value::MakeArray();
+    for (const auto& g : list["groups"].array()) {
+        json::Value group, items = json::Value::MakeArray();
+        group.set("title", PickText(g["title"], language));
+        for (const auto& i : g["items"].array()) {
+            if (!i["name"].isString() || !i["text"].isString()) continue;
+            json::Value item;
+            item.set("name", i["name"].asString());
+            item.set("role", PickText(i["role"], language));
+            item.set("license", i["license"].asString());
+            item.set("credit", PickText(i["credit"], language));
+            item.set("text", i["text"].asString());
+            items.push(item);
+        }
+        group.set("items", items);
+        groups.push(group);
+    }
+    out.set("groups", groups);
+    if (const json::Value& note = list["note"]; note.isObject()) {
+        json::Value n;
+        n.set("title", PickText(note["title"], language));
+        n.set("text", PickText(note["text"], language));
+        out.set("note", n);
+    }
+    return out;
+}
+
 }  // namespace
 
 bool IsRetryable(ErrorCode code) noexcept {
@@ -48,7 +92,7 @@ bool IsRetryable(ErrorCode code) noexcept {
 }
 
 Controller::Controller(const install::Package& pkg, const archive::Container& container, Mode mode,
-                       const Strings& strings, const Args& args, std::wstring logPath)
+                       Strings& strings, const Args& args, std::wstring logPath)
     : pkg_(pkg), container_(container), mode_(mode), strings_(strings), args_(args), logPath_(std::move(logPath)) {
     doneEvent_.reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
     install::Engine engine(pkg_, container_);
@@ -120,6 +164,7 @@ install::InstallOptions Controller::DefaultOptions() const {
     if (!args_.installDir.empty() && !existing_.product && pkg_.allowCustomDir) o.installDir = args_.installDir;
     o.sourcePackage = args_.sourcePackage;  // the engine records it only if it is identical to this file
     o.updateChannel = args_.channel;        // /channel: recorded, later update checks follow it
+    o.language = strings_.Language();       // recorded: uninstall.exe and /modify open in the language of the install
     o.desktopShortcut = install::OfferDefault(pkg_.desktopShortcut);
     o.startMenuShortcut = install::OfferDefault(pkg_.startMenuShortcut);
     if (args_.desktopShortcut && install::OfferVisible(pkg_.desktopShortcut)) o.desktopShortcut = *args_.desktopShortcut;
@@ -265,6 +310,7 @@ bool Controller::SanitizeOptions(const json::Value& v, install::InstallOptions& 
     if (!engine.ScopeAllowed(out.scope)) return false;
     if (existing_.product && out.scope != existing_.product->scope) return false;
     const install::InstallOptions defaults = DefaultOptions();
+    out.language = defaults.language;  // the session's language, never a value a front end sends
     // The variant the user ended up with counts as theirs only when it differs from what setup picked; with "auto" the
     // front end may only pick one this PC can run.
     if (out.variant.empty() || out.variant == defaults.variant) out.variantChosen = defaults.variantChosen;
@@ -433,8 +479,9 @@ json::Value Controller::Hello(const std::wstring& iconPath, const std::wstring& 
     ui.set("finishText", u["finishText"].asString());
     ui.set("bannerPath", bannerPath);
     // "inline": the first page says that installing accepts the license (with a link to read it) instead of a license
-    // page with an "I accept" box.
-    ui.set("licenseStyle", u["licenseStyle"].asString() == "inline" ? "inline" : "page");
+    // page with an "I accept" box. "step": the license is the second step, without the box (Install accepts it).
+    const std::string licenseStyle = u["licenseStyle"].asString() == "inline" ? "inline" : u["licenseStyle"].asString() == "step" ? "step" : "page";
+    ui.set("licenseStyle", licenseStyle);
     // The license is shown before a first install, or before every install when the package says so (e.g. an agreement
     // that changes between versions).
     if (mode_ == Mode::Install && (!existing_.product || u["licenseMode"].asString() == "always")) {
@@ -446,7 +493,22 @@ json::Value Controller::Hello(const std::wstring& iconPath, const std::wstring& 
         }
         const std::string tag = install::ClosestLanguage(WideToUtf8(strings_.Language()), tags);
         ui.set("licenseText", tag.empty() ? u["license"].asString() : u["licenses"][tag].asString());
+        // The list the first-page link (inline) or the license step opens instead of the one text (the text stays what
+        // quiet installs accept).
+        if (licenseStyle != "page" && u["licenseList"].isObject()) ui.set("licenseList", LicenseListFor(u["licenseList"], strings_.Language()));
     }
+    // The first-page language picker: endonyms in the project's order (the label is the string label.language).
+    ui.set("languagePicker", LanguagePicker());
+    json::Value languages = json::Value::MakeArray();
+    if (LanguagePicker()) {
+        for (const auto& l : strings_.Offered()) {
+            json::Value item;
+            item.set("tag", l.tag);
+            item.set("name", l.name);
+            languages.push(item);
+        }
+    }
+    ui.set("languages", languages);
     h.set("ui", ui);
 
     json::Value opts;
@@ -692,6 +754,18 @@ bool Controller::Started() const {
 bool Controller::Running() const {
     std::lock_guard lock(mutex_);
     return running_;
+}
+
+bool Controller::LanguagePicker() const {
+    return mode_ == Mode::Install && strings_.Offered().size() > 1 && pkg_.ui["languagePicker"].asBool(true);
+}
+
+bool Controller::SetLanguage(const std::wstring& tag) {
+    if (!LanguagePicker() || Started()) return false;
+    if (EqualsIgnoreCase(tag, strings_.Language())) return true;
+    if (!strings_.SetLanguage(tag)) return false;
+    log::Info(L"UI language changed to %s", strings_.Language().c_str());
+    return true;
 }
 
 bool Controller::WaitDone(DWORD ms) const { return ::WaitForSingleObject(doneEvent_.get(), ms) == WAIT_OBJECT_0; }

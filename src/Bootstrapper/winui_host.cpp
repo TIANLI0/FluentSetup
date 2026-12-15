@@ -262,6 +262,9 @@ WinUiResult RunWinUi(Controller& controller, const std::wstring& simulate) {
             channel.Send(controller.CheckPath(m["path"].asWide(), scope == "machine" ? install::Scope::Machine : install::Scope::User));
         } else if (t == "checkInput") {
             channel.Send(controller.CheckInput(m["id"].asString(), m["value"].asWide()));
+        } else if (t == "setLanguage") {
+            // The first-page picker: the answer is a fresh hello in the new language (strings, option labels, license).
+            if (controller.SetLanguage(m["tag"].asWide())) channel.Send(controller.Hello(icon, banner));
         } else if (t == "repair") {
             if (controller.mode() == Mode::Modify) controller.Repair(UiWindow(pi.dwProcessId));
         } else if (t == "checkUpdate") {

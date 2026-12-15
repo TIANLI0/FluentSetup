@@ -19,6 +19,7 @@ struct InstalledProduct {
     std::wstring appId, name, version, publisher, installDir, recordSha256;
     std::string variant;  // package variant that is installed ("" = none)
     bool variantChosen = false;  // the user (or /variant) picked it; variantSelection "auto" then keeps it
+    std::wstring language;  // UI language of the install (ARP "FluentSetupLanguage"); uninstall.exe and /modify open in it
     std::wstring innoTasks;  // adopted Inno Setup install: its "Inno Setup: Selected Tasks" (e.g. "desktopicon,autostart")
 };
 
@@ -58,6 +59,7 @@ struct InstallRecord {
     std::wstring sourcePackageSha256;            // its header digest (identifies the build; differential update base)
     std::wstring sourcePackageFileSha256;        // SHA-256 of the whole file; without it (older records) a repair never runs it
     std::wstring updateChannel;                  // update channel chosen with /channel (kept on updates); "" = update.channel
+    std::wstring uiLanguage;                     // UI language the install ran in (picker or /lang); "" in older records
     std::vector<RegistryItem> registry;          // registry keys/values written (removed on uninstall / when gone)
     std::vector<EnvironmentItem> environment;    // environment variables written
     std::vector<std::wstring> services;          // services created
@@ -81,6 +83,8 @@ bool DeleteForeignArpEntry(const std::wstring& keyName, Scope scope);
 // An update channel name (update.channel, /channel): lower-case letters, digits and '-', starting with a letter, at
 // most 32 characters.
 bool IsUpdateChannelName(std::wstring_view name) noexcept;
+// A language tag as stored in the record and the ARP key: letters, digits and '-', 2 to 35 characters.
+bool IsLanguageTagName(std::wstring_view tag) noexcept;
 
 json::Value RecordToJson(const InstallRecord& r);
 // Validates every field; relative paths must be safe, shortcuts must live in Start menu / desktop folders of the scope.
@@ -105,7 +109,7 @@ void RestoreArp(const std::wstring& appId, Scope scope, const json::Value& snaps
 
 struct ArpEntry {
     std::wstring displayName, displayVersion, publisher, displayIcon, installLocation, uninstallString,
-        quietUninstallString, urlInfoAbout, helpLink, urlUpdateInfo, comments, recordSha256, variant, modifyPath;
+        quietUninstallString, urlInfoAbout, helpLink, urlUpdateInfo, comments, recordSha256, variant, modifyPath, language;
     bool variantChosen = false;
     uint32_t estimatedSizeKb = 0;
     uint32_t versionMajor = 0, versionMinor = 0;

@@ -79,6 +79,7 @@ public class SchemaTests
         p.Associations[0].Extensions.Add(".note");
         p.Uninstall.Elevated.ServiceAccess[0].Rights.Add("START");
         p.Signing.Command!.Arguments.Add("{file}");
+        p.Ui.LicenseList!.Groups[0].Items[0].Files.Add("licenses/component.txt");
         // Items the builder only accepts with an id or name: what a real project has.
         var node = JsonNode.Parse(ProjectSerializer.Serialize(p))!.AsObject();
         FillRequired(node, SchemaNode.Value, SchemaNode.Value);
@@ -125,6 +126,20 @@ public class SchemaTests
         var json = ProjectSerializer.Serialize(p);
         Assert.Contains("\"closeCommand\": null", json, StringComparison.Ordinal);
         AssertValid(json);
+    }
+
+    [Fact]
+    public void LanguageListAndPickerAreChecked()
+    {
+        var p = new SetupProject { App = new AppInfo { Id = "Contoso.Notes", Name = "Notes", Version = "1.0.0" }, Files = new FileSettings { Source = "bin" } };
+        p.Ui.Languages = ["en-US", "ru-RU"];
+        p.Ui.LanguagePicker = false;
+        AssertValid(ProjectSerializer.Serialize(p));
+
+        p.Ui.Languages = ["en-US", "en-US"];
+        Assert.NotEmpty(Errors(ProjectSerializer.Serialize(p)));
+        p.Ui.Languages = ["not a tag"];
+        Assert.NotEmpty(Errors(ProjectSerializer.Serialize(p)));
     }
 
     /// <summary>Every property the serializer writes has a schema entry, and nullable ones accept null.</summary>

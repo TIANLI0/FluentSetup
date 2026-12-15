@@ -35,6 +35,7 @@ using json::Value;
 constexpr UINT WM_APP_PROGRESS = WM_APP + 1;
 constexpr UINT WM_APP_DONE = WM_APP + 2;
 constexpr UINT WM_APP_UPDATE = WM_APP + 3;  // modify mode: answer to CheckForUpdate (Value*)
+constexpr UINT WM_APP_LICENSE = WM_APP + 4;  // the license list asks to open a row (WPARAM = row)
 constexpr int kClientWidth = 720;   // DIP (same window size as the WinUI front end)
 constexpr int kClientHeight = 508;  // DIP
 constexpr int kMargin = 32;
@@ -51,8 +52,9 @@ enum Id : int {
     kLblSize, kSize, kInfo, kDirError, kRepairNote, kUpdateInfo, kUpdateButton,
     kResultBody, kResultCode, kResultDetail, kOpenFolder, kViewLog,
     kLinks, kLicenseInline,  // SysLink controls: the app's web links; "By installing, you accept the <license terms>."
+    kLblLanguage, kLanguage,  // ui.languages: the first-page language picker (label + drop-down list)
     kOScopeLabel = 300, kOScopeUser, kOScopeMachine, kODesktop, kOStartMenu, kOVariantLabel, kOVariantDesc, kRemoveData, kUserDataPaths,
-    kLHeading = 400, kLSub, kLText, kLAccept,
+    kLHeading = 400, kLSub, kLText, kLAccept, kLList, kLNote,  // kLList / kLNote: ui.licenseList (the list and the note under it)
     kLaunch = 500, kPStage, kPPercent, kPBar, kPDetail,
     kIHeading = 600, kISub, kIPanel,
     kSecondary = 700,
@@ -98,6 +100,32 @@ void SetAccessibleName(HWND control, const std::wstring& name) {
 }
 enum class ResultKind { None, Success, Failed, Cancelled };
 
+// One line of the license list (ui.licenseList): a group title, or a component of its group.
+struct LicenseRow {
+    bool title = false;
+    bool gap = false;                  // the first line of a group after the first one: room above it
+    bool first = false, last = false;  // first / last component of its group: the top and bottom edge of its card
+    size_t group = 0, item = 0;        // where its fields are in the hello
+    std::wstring name, role, credit, license;  // a title uses name only
+};
+
+// The text boxes break lines at CR LF; the hello has LF.
+std::wstring ToCrLf(const std::wstring& text) {
+    std::wstring out;
+    out.reserve(text.size() + text.size() / 32);
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == L'\n' && (i == 0 || text[i - 1] != L'\r')) out.push_back(L'\r');
+        out.push_back(text[i]);
+    }
+    return out;
+}
+
+// `percent` of the way from bg to fg: the subtle hover and selection fills.
+COLORREF Mix(COLORREF bg, COLORREF fg, int percent) {
+    const auto channel = [&](int b, int f) { return b + (f - b) * percent / 100; };
+    return RGB(channel(GetRValue(bg), GetRValue(fg)), channel(GetGValue(bg), GetGValue(fg)), channel(GetBValue(bg), GetBValue(fg)));
+}
+
 class Window : public boot::IListener {
 public:
     Window(Controller& controller, Value hello) : c_(controller), hello_(std::move(hello)) {}
@@ -116,6 +144,7 @@ public:
 private:
     static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l);
     static LRESULT CALLBACK PanelProc(HWND h, UINT m, WPARAM w, LPARAM l);
+    static LRESULT CALLBACK ListProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR self);  // subclass of the license list
     LRESULT Handle(UINT m, WPARAM w, LPARAM l);
 
     std::wstring S(std::string_view key) const { return c_.strings().Get(key); }
@@ -123,7 +152,10 @@ private:
     int Px(int dip) const { return MulDiv(dip, static_cast<int>(dpi_), 96); }
     HWND Ctl(int id) const { return ::GetDlgItem(hwnd_, id); }
     HWND Make(const wchar_t* cls, int id, DWORD style, DWORD exStyle = 0);
-    void SetText(int id, const std::wstring& t) { ::SetWindowTextW(Ctl(id), t.c_str()); }
+    // Unchanged text is left alone: no repaint, so a language switch only redraws what actually changed.
+    void SetText(int id, const std::wstring& t) {
+        if (GetText(id) != t) ::SetWindowTextW(Ctl(id), t.c_str());
+    }
     std::wstring GetText(int id) const;
     void Show(int id, bool visible) { ::ShowWindow(Ctl(id), visible ? SW_SHOWNA : SW_HIDE); }
     bool Visible(int id) const { return (::GetWindowLongW(Ctl(id), GWL_STYLE) & WS_VISIBLE) != 0; }
@@ -133,9 +165,21 @@ private:
     static int TextHeightOf(HWND h, int width);
 
     void Create();
+    void ApplyStaticText();
+    std::wstring WindowTitle() const;
+    // ui.languages: the picker exists on the first page of an install that has not started.
+    bool LanguagePickerOn() const {
+        const Value& ui = hello_["ui"];
+        return IsInstall() && !c_.Started() && ui["languagePicker"].asBool() && ui["languages"].array().size() > 1;
+    }
+    void FillLanguages();
+    int LanguageBoxWidth() const;
+    void OnLanguageChosen();
     void ApplyFonts();
     void ApplyTheme();
     void ApplyHello();
+    void ApplyHelloTexts();
+    void ApplyInputTexts();
     void UpdateInfoLines();
     void UpdateNotice();
     void LoadBanner();
@@ -154,7 +198,8 @@ private:
     bool InputsValid() const { return std::all_of(inputOk_.begin(), inputOk_.end(), [](bool ok) { return ok; }); }
     void OnVariantChanged(size_t index);
     size_t VariantCount() const { return hello_["variants"].array().size(); }
-    void ShowPage(Page p);
+    // keepFocus: the focus stays where it is (a language switch on the first page).
+    void ShowPage(Page p, bool keepFocus = false);
     void Layout();
     void UpdateFooter();
     void Paint(HDC dc);
@@ -165,7 +210,42 @@ private:
     bool ShowsLicense() const { return IsInstall() && !hello_["ui"]["licenseText"].asString().empty(); }
     // ui.licenseStyle "inline": the first page links to the license; there is no license page in the flow.
     bool LicenseInline() const { return ShowsLicense() && hello_["ui"]["licenseStyle"].asString() == "inline"; }
+    // ui.licenseStyle "step": the license is the second step of the install, without an accept box (Install accepts it).
+    bool LicenseStep() const { return ShowsLicense() && hello_["ui"]["licenseStyle"].asString() == "step"; }
+    // A license page the flow goes through ("page" and "step" styles) before the install starts.
     bool LicensePageInFlow() const { return ShowsLicense() && !LicenseInline(); }
+    // Only the "page" style has the "I accept" box.
+    bool LicenseNeedsAccept() const { return LicensePageInFlow() && !LicenseStep(); }
+    // Inline style, license page: only for reading. One button at the left of the bottom bar ("Back to setup", or "Back
+    // to list" on a row's text); Install and Cancel are hidden there so it is clear the button closes the text, not the
+    // installer.
+    bool ReadingLicense() const { return page_ == Page::License && LicenseInline(); }
+    // ui.licenseList: the license page shows grouped rows; a row opens its text.
+    bool LicenseListOn() const { return (LicenseInline() || LicenseStep()) && !licenseRows_.empty(); }
+    // A row's text is shown (inline or step style): "Back to list" is the only button, Esc goes back to the list.
+    bool LicenseRowOpen() const { return page_ == Page::License && LicenseListOn() && licenseOpen_ >= 0; }
+    // Install and Cancel are not offered: the page is only for reading.
+    bool LicenseReadOnly() const { return ReadingLicense() || LicenseRowOpen(); }
+    bool LicenseSelectable(int i) const { return i >= 0 && static_cast<size_t>(i) < licenseRows_.size() && !licenseRows_[static_cast<size_t>(i)].title; }
+    int NextLicenseRow(int from, int dir) const;  // the next row that is not a group title, or -1
+    const LicenseRow* OpenedLicenseRow() const { return LicenseListOn() && LicenseSelectable(licenseOpen_) ? &licenseRows_[static_cast<size_t>(licenseOpen_)] : nullptr; }
+    void FillLicenseList();
+    void RefreshLicenseHeights();
+    int LicenseRowHeight(const LicenseRow& row) const;
+    int FontHeight(HFONT font) const;
+    // Heading, subtitle and text of the license page for what it shows: one row's text, or the license.
+    void UpdateLicenseView();
+    void OpenLicenseRow(int index);
+    void FocusLicense();
+    void EnterLicense();  // the license step ("page" and "step" styles), from the page before it
+    // Back one level: a row's text -> the list -> the page the license was opened from (inline) or the page before it.
+    void LicenseBack();
+    void SelectLicenseRow(int row);         // selects a component and scrolls it, with its group title, into view
+    void MoveLicenseSelection(WPARAM key);  // arrow keys, Home, End, Page Up/Down: group titles are skipped
+    int LicenseRowAt(POINT pt) const;       // the component under a point of the list, or -1
+    void SetLicenseHot(int index);
+    void InvalidateLicenseRow(int index);
+    void DrawLicenseRow(const DRAWITEMSTRUCT* di);
     bool HasLinks() const { return !hello_["links"].array().empty(); }
     int LinkHeight(int id, int width) const;
     bool LaunchOffered() const { return IsInstall() && hello_["options"]["launchAfter"]["visible"].asBool(); }
@@ -191,18 +271,25 @@ private:
     void Browse();
 
     Controller& c_;
-    Value hello_;
+    Value hello_;  // replaced when the language picker asks for another language
+    std::string themeSetting_;  // before theme_: it keeps pointing at this
     Theme theme_;
     HWND hwnd_ = nullptr;
     UINT dpi_ = 96;
     HICON iconLarge_ = nullptr;
     HICON iconSmall_ = nullptr;
     Page page_ = Page::Welcome;
-    Page licenseReturn_ = Page::Welcome;  // inline license: where "Back" goes
+    Page licenseReturn_ = Page::Welcome;  // inline license: where "Back to setup" goes
+    std::wstring licenseBody_;            // the license text of the hello (ui.licenseText), with CR LF
+    std::vector<LicenseRow> licenseRows_;
+    int licenseOpen_ = -1;                // the row whose text is shown; -1 = the list (or the one text without a list)
+    int licenseFocusRow_ = -1;            // the row that is selected when the list is shown; -1 = the first one
+    int licenseHot_ = -1, licensePressed_ = -1;  // the row under the pointer / the row the mouse button went down on
     ResultKind result_ = ResultKind::None;
     std::wstring scope_, installDir_, logPath_, baseInfo_;
     std::string variant_;
     uint64_t requiredBytes_ = 0, freeBytes_ = 0;
+    bool secondaryBack_ = false;  // kSecondary is a back action: an ordinary button at the left edge, else at the right
     bool pathOk_ = true, userPickedPath_ = false;
     bool cancellable_ = true, cancelRequested_ = false, retryable_ = true, canLaunch_ = false;
     std::wstring statusGlyph_;
@@ -264,8 +351,8 @@ int Window::TextWidth(int id) const {
 void Window::Run() {
     INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS | ICC_LINK_CLASS};
     ::InitCommonControlsEx(&icc);
-    const std::string& themeSetting = hello_["ui"]["theme"].asString();  // hello_ outlives theme_
-    theme_.Init(themeSetting.empty() ? "system" : themeSetting.c_str());
+    themeSetting_ = hello_["ui"]["theme"].asString();
+    theme_.Init(themeSetting_.empty() ? "system" : themeSetting_.c_str());
 
     WNDCLASSEXW wc{sizeof(wc)};
     wc.lpfnWndProc = Proc;
@@ -296,8 +383,7 @@ void Window::Run() {
     MONITORINFO mi{sizeof(mi)};
     ::GetMonitorInfoW(monitor, &mi);
     const int w = r.right - r.left, h = r.bottom - r.top;
-    std::wstring title = hello_["ui"]["title"].asWide();
-    if (title.empty()) title = F(IsUninstall() ? "window.title.uninstall" : IsModify() ? "modify.title" : "window.title.install", {AppName()});
+    const std::wstring title = WindowTitle();
     hwnd_ = ::CreateWindowExW(WS_EX_CONTROLPARENT, wc.lpszClassName, title.c_str(), style,
                               mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - w) / 2,
                               mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - h) / 2, w, h, nullptr, nullptr, wc.hInstance, this);
@@ -350,6 +436,12 @@ void Window::Run() {
     if (banner_) ::DeleteObject(banner_);
 }
 
+std::wstring Window::WindowTitle() const {
+    std::wstring title = hello_["ui"]["title"].asWide();
+    if (title.empty()) title = F(IsUninstall() ? "window.title.uninstall" : IsModify() ? "modify.title" : "window.title.install", {AppName()});
+    return title;
+}
+
 void Window::Create() {
     const DWORD text = SS_LEFT | SS_NOPREFIX | SS_EDITCONTROL;
     // Creation order = tab order.
@@ -362,7 +454,12 @@ void Window::Create() {
     for (int id : {kLblPublisher, kPublisher, kLblVersion, kVersion, kLblLocation}) Make(WC_STATICW, id, text);
     Make(WC_STATICW, kLocation, text | SS_PATHELLIPSIS);
     Make(WC_BUTTONW, kChange, BS_PUSHBUTTON | WS_TABSTOP | WS_GROUP);
-    for (int id : {kLblSize, kSize, kInfo, kDirError, kRepairNote, kUpdateInfo}) Make(WC_STATICW, id, text);
+    for (int id : {kLblSize, kSize}) Make(WC_STATICW, id, text);
+    // The label is created right before its list: screen readers take the list's name from it. A drop-down list's height
+    // is the height of the open list (Layout); the closed box sizes itself.
+    Make(WC_STATICW, kLblLanguage, text);
+    Make(WC_COMBOBOXW, kLanguage, WS_TABSTOP | WS_GROUP | WS_VSCROLL | CBS_DROPDOWNLIST);
+    for (int id : {kInfo, kDirError, kRepairNote, kUpdateInfo}) Make(WC_STATICW, id, text);
     Make(WC_BUTTONW, kUpdateButton, BS_PUSHBUTTON | WS_TABSTOP | WS_GROUP);
     Make(WC_LINK, kLicenseInline, WS_TABSTOP | WS_GROUP | LWS_USECUSTOMTEXT);
     for (int id : {kResultBody, kResultCode}) Make(WC_STATICW, id, text);
@@ -389,6 +486,10 @@ void Window::Create() {
 
     Make(WC_STATICW, kLHeading, text);
     Make(WC_STATICW, kLSub, text);
+    // ui.licenseList: owner-drawn rows of different heights (group titles, components); the window draws and measures them.
+    Make(WC_LISTBOXW, kLList, WS_TABSTOP | WS_GROUP | WS_VSCROLL | LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY);
+    ::SetWindowSubclass(Ctl(kLList), ListProc, 1, reinterpret_cast<DWORD_PTR>(this));
+    Make(WC_STATICW, kLNote, text);
     Make(WC_EDITW, kLText, WS_TABSTOP | WS_GROUP | ES_MULTILINE | ES_READONLY | WS_VSCROLL, WS_EX_CLIENTEDGE);
     Make(WC_BUTTONW, kLAccept, BS_AUTOCHECKBOX | WS_TABSTOP | WS_GROUP);
 
@@ -407,6 +508,13 @@ void Window::Create() {
     Make(WC_BUTTONW, IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP);
 
     ::SendMessageW(Ctl(kPBar), PBM_SETRANGE32, 0, 1000);
+    FillLanguages();
+    ApplyStaticText();
+}
+
+// Every string that does not depend on the page; run again when the language picker switches the language.
+void Window::ApplyStaticText() {
+    SetText(kLblLanguage, S("label.language"));
     SetText(kOScopeLabel, S("options.scope"));
     SetText(kOScopeUser, S("options.scope.userShort"));
     SetText(kOScopeMachine, S("options.scope.machineShort"));
@@ -418,8 +526,6 @@ void Window::Create() {
     }
     SetText(kODesktop, S("fallback.desktop"));
     SetText(kOStartMenu, S("fallback.startMenu"));
-    SetText(kLHeading, S("license.title"));
-    SetText(kLSub, S("license.subtitle"));
     SetText(kLAccept, S("fallback.accept"));
     SetText(kIHeading, S("inputs.title"));
     SetText(kISub, F(IsModify() ? "inputs.subtitle.modify" : "inputs.subtitle", {AppName()}));
@@ -445,7 +551,9 @@ void Window::ApplyFonts() {
     set(kSignature, theme_.body);
     set(kRepairNote, theme_.caption);
     set(kLinks, theme_.body);
-    set(kLicenseInline, theme_.caption);
+    set(kLicenseInline, theme_.body);
+    set(kLList, theme_.body);
+    set(kLNote, theme_.caption);
     for (size_t i = 0; i < Inputs().size(); ++i) {
         for (const InputPart part : {kInputLabel, kInputControl}) ::SendMessageW(InputCtl(i, part), WM_SETFONT, reinterpret_cast<WPARAM>(theme_.body), FALSE);
         for (const InputPart part : {kInputDescription, kInputError}) ::SendMessageW(InputCtl(i, part), WM_SETFONT, reinterpret_cast<WPARAM>(theme_.caption), FALSE);
@@ -453,6 +561,8 @@ void Window::ApplyFonts() {
     for (size_t i = 0; i < hello_["options"]["choices"].array().size(); ++i) set(kChoiceBase + static_cast<int>(i), theme_.body);
     for (int id : std::initializer_list<int>{kPDetail, kResultCode, kOVariantDesc}) set(id, theme_.caption);
     set(kOVariantLabel, theme_.body);
+    set(kLblLanguage, theme_.body);
+    set(kLanguage, theme_.body);
     set(kRemoveData, theme_.body);
     set(kUserDataPaths, theme_.caption);
     for (size_t i = 0; i < VariantCount(); ++i) set(kVariantBase + static_cast<int>(i), theme_.body);
@@ -470,6 +580,7 @@ void Window::ApplyFonts() {
                             ::GetSystemMetricsForDpi(SM_CYSMICON, dpi_), &iconSmall_);
     ::SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(iconSmall_));
     ::SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(iconLarge_));
+    RefreshLicenseHeights();  // the rows' heights follow the fonts and the DPI
 }
 
 void Window::ApplyTheme() {
@@ -482,6 +593,7 @@ void Window::ApplyTheme() {
             ::GetClassNameW(child, cls, 32);
             if (_wcsicmp(cls, WC_BUTTONW) == 0) theme_.ApplyControlTheme(child, false);
             else if (_wcsicmp(cls, WC_EDITW) == 0 || _wcsicmp(cls, WC_COMBOBOXW) == 0) theme_.ApplyControlTheme(child, true);
+            else if (_wcsicmp(cls, WC_LISTBOXW) == 0) theme_.ApplyControlTheme(child, false);  // its scroll bar
         }
     }
     if (panel_) theme_.ApplyControlTheme(panel_, false);  // its scroll bar
@@ -490,8 +602,9 @@ void Window::ApplyTheme() {
     ::InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
-void Window::ApplyHello() {
-    const Value& opts = hello_["options"];
+// The texts of the first page that come from the hello (and so from the language). Texts only: no check state, no
+// selection, no creation of controls, so a language switch can run it on the live window.
+void Window::ApplyHelloTexts() {
     const Value& existing = hello_["existing"];
     const std::wstring name = AppName();
     std::wstring description = hello_["ui"]["welcomeText"].asWide();
@@ -537,7 +650,23 @@ void Window::ApplyHello() {
         else if (relation == "same") info = F("welcome.reinstall", {oldV});
         else if (relation == "downgrade") info = F(existing["blocked"].asBool() ? "welcome.downgradeBlocked" : "welcome.downgrade", {oldV, newV});
     }
-    SetText(kInfo, info);
+    baseInfo_ = info;
+    const auto& choices = hello_["options"]["choices"].array();
+    for (size_t i = 0; i < choices.size(); ++i) SetText(kChoiceBase + static_cast<int>(i), choices[i]["label"].asWide());
+    {
+        std::wstring paths = hello_["userData"]["paths"].asWide();
+        for (size_t p = 0; (p = paths.find(L'\n', p)) != std::wstring::npos; p += 2) paths.replace(p, 1, L"\r\n");
+        SetText(kUserDataPaths, paths);
+    }
+    licenseBody_ = ToCrLf(hello_["ui"]["licenseText"].asWide());
+    FillLicenseList();
+    UpdateLicenseView();
+}
+
+void Window::ApplyHello() {
+    const Value& opts = hello_["options"];
+    ApplyHelloTexts();
+    SetText(kInfo, baseInfo_);
 
     installDir_ = opts["installDir"].asWide();
     scope_ = opts["scope"].asWide();
@@ -551,17 +680,10 @@ void Window::ApplyHello() {
     Button_SetCheck(Ctl(kLaunch), opts["launchAfter"]["value"].asBool() ? BST_CHECKED : BST_UNCHECKED);
     const auto& choices = opts["choices"].array();
     for (size_t i = 0; i < choices.size(); ++i) {
-        SetText(kChoiceBase + static_cast<int>(i), choices[i]["label"].asWide());
         Button_SetCheck(Ctl(kChoiceBase + static_cast<int>(i)), choices[i]["value"].asBool() ? BST_CHECKED : BST_UNCHECKED);
         ::EnableWindow(Ctl(kChoiceBase + static_cast<int>(i)), !choices[i]["required"].asBool());  // required: locked on
     }
-    baseInfo_ = info;
     Button_SetCheck(Ctl(kRemoveData), hello_["userData"]["value"].asBool() ? BST_CHECKED : BST_UNCHECKED);
-    {
-        std::wstring paths = hello_["userData"]["paths"].asWide();
-        for (size_t p = 0; (p = paths.find(L'\n', p)) != std::wstring::npos; p += 2) paths.replace(p, 1, L"\r\n");
-        SetText(kUserDataPaths, paths);
-    }
     variant_ = hello_["variant"].asString();
     for (size_t i = 0; i < VariantCount(); ++i) {
         const bool on = hello_["variants"].array()[i]["id"].asString() == variant_;
@@ -586,12 +708,6 @@ void Window::ApplyHello() {
         inputOk_[i] = input["ok"].asBool(true);
     }
     applyingHello_ = false;
-    std::wstring license = hello_["ui"]["licenseText"].asWide(), crlf;
-    for (size_t i = 0; i < license.size(); ++i) {
-        if (license[i] == L'\n' && (i == 0 || license[i - 1] != L'\r')) crlf.push_back(L'\r');
-        crlf.push_back(license[i]);
-    }
-    SetText(kLText, crlf);
     UpdateInfoLines();
 }
 
@@ -663,7 +779,7 @@ int Window::LinkHeight(int id, int width) const {
     return std::max(h, static_cast<int>(ideal.cy));
 }
 
-void Window::ShowPage(Page p) {
+void Window::ShowPage(Page p, bool keepFocus) {
     page_ = p;
     const Value& o = hello_["options"];
     const bool summary = p == Page::Welcome || p == Page::Progress || p == Page::Result;
@@ -694,6 +810,8 @@ void Window::ShowPage(Page p) {
     // the "Change" page, where the options and an update notice need the room.
     Show(kLinks, !IsUninstall() && HasLinks() && ((welcome && IsInstall()) || (result && result_ == ResultKind::Success)));
     Show(kLicenseInline, welcome && LicenseInline());
+    Show(kLblLanguage, welcome && LanguagePickerOn());
+    Show(kLanguage, welcome && LanguagePickerOn());
     Show(kInfo, welcome && ::GetWindowTextLengthW(Ctl(kInfo)) > 0);
     Show(kDirError, welcome && !pathOk_);
     Show(kRepairNote, welcome && CanRepair());
@@ -714,21 +832,26 @@ void Window::ShowPage(Page p) {
     Show(kODesktop, editable && o["desktopShortcut"]["visible"].asBool());
     Show(kOStartMenu, editable && o["startMenuShortcut"]["visible"].asBool());
     for (size_t i = 0; i < o["choices"].array().size(); ++i) Show(kChoiceBase + static_cast<int>(i), editable);
-    for (int id : {kLHeading, kLSub, kLText}) Show(id, license);
-    Show(kLAccept, license && !LicenseInline());
-    if (license) SetText(kLSub, S(LicenseInline() ? "license.inlineSubtitle" : "license.subtitle"));
+    if (license) UpdateLicenseView();
+    const bool listShown = license && LicenseListOn() && licenseOpen_ < 0;
+    for (int id : {kLHeading, kLSub}) Show(id, license);
+    Show(kLList, listShown);
+    Show(kLNote, listShown && ::GetWindowTextLengthW(Ctl(kLNote)) > 0);
+    Show(kLText, license && !listShown);
+    Show(kLAccept, license && LicenseNeedsAccept());
     for (int id : {kIHeading, kISub, kIPanel}) Show(id, inputs);
 
     UpdateFooter();
     ::InvalidateRect(hwnd_, nullptr, TRUE);
+    if (keepFocus) return;
     if (inputs && !Inputs().empty()) ::SetFocus(InputCtl(0, kInputControl));
+    else if (LicenseReadOnly()) FocusLicense();
     else ::SetFocus(Visible(IDOK) && ::IsWindowEnabled(Ctl(IDOK)) ? Ctl(IDOK) : Ctl(IDCANCEL));
 }
 
 void Window::UpdateFooter() {
     const bool blocked = hello_["existing"]["blocked"].asBool();
-    const bool beforeStart = page_ == Page::Welcome || page_ == Page::Inputs || page_ == Page::License;
-    bool secondary = false, primary = true, primaryEnabled = true, shield = false;
+    bool secondary = false, back = false, primary = true, primaryEnabled = true, shield = false;
     std::wstring secondaryText, primaryText, cancelText = S("button.cancel");
     switch (page_) {
         case Page::Welcome: {
@@ -742,18 +865,19 @@ void Window::UpdateFooter() {
             break;
         }
         case Page::Inputs:
-            secondary = true;
+            secondary = back = true;
             secondaryText = S("button.back");
             primaryText = LicensePageInFlow() ? S("button.next") : PrimaryVerb();
             shield = !LicensePageInFlow() && NeedsElevation();
             primaryEnabled = InputsValid() && pathOk_;
             break;
         case Page::License:
-            secondary = true;
-            secondaryText = S("button.back");
+            secondary = back = true;
+            secondaryText = S(LicenseRowOpen() ? "license.backToList" : ReadingLicense() ? "license.backToSetup" : "button.back");
+            primary = !LicenseReadOnly();
             primaryText = PrimaryVerb();
             shield = NeedsElevation();
-            primaryEnabled = (LicenseInline() || Checked(kLAccept)) && pathOk_ && (!HasInputsPage() || InputsValid());
+            primaryEnabled = (!LicenseNeedsAccept() || Checked(kLAccept)) && pathOk_ && (!HasInputsPage() || InputsValid());
             break;
         case Page::Progress:
             primary = false;
@@ -764,15 +888,17 @@ void Window::UpdateFooter() {
             primaryText = result_ == ResultKind::Success ? S("button.launch") : S("button.retry");
             break;
     }
-    Show(kLaunch, beforeStart && LaunchOffered());
+    // The checkbox shares the left of the bar with the back button: it is only for the first page (its value is kept).
+    Show(kLaunch, page_ == Page::Welcome && LaunchOffered());
     for (int id : {kPStage, kPPercent, kPBar, kPDetail}) Show(id, page_ == Page::Progress);
+    secondaryBack_ = back;
     Show(kSecondary, secondary);
     SetText(kSecondary, secondaryText);
     Show(IDOK, primary);
     SetText(IDOK, primaryText);
     ::EnableWindow(Ctl(IDOK), primaryEnabled);
     Button_SetElevationRequiredState(Ctl(IDOK), shield);
-    Show(IDCANCEL, true);
+    Show(IDCANCEL, !LicenseReadOnly());
     SetText(IDCANCEL, cancelText);
     ::EnableWindow(Ctl(IDCANCEL), page_ != Page::Progress || (cancellable_ && !cancelRequested_));
     Layout();
@@ -816,7 +942,8 @@ void Window::Layout() {
             y += Px(12);
             // Aligned label / value rows.
             int labelW = 0;
-            for (int id : {kLblPublisher, kLblVersion, kLblLocation, kLblSize}) {
+            for (int id : {kLblPublisher, kLblVersion, kLblLocation, kLblSize, kLblLanguage}) {
+                if (id == kLblLanguage && !Visible(id)) continue;
                 HDC dc = ::GetDC(hwnd_);
                 HGDIOBJ old = ::SelectObject(dc, theme_.body);
                 const std::wstring t = GetText(id);
@@ -844,6 +971,15 @@ void Window::Layout() {
                 }
                 place(value, valueX, y, valueW, h);
                 y += h + Px(8);
+            }
+            // Language picker, a row like the ones above: the label in the same column, the closed box at the value column.
+            // The height given to a drop-down list is the height of its open list; the closed box sizes itself.
+            if (Visible(kLanguage)) {
+                const int boxH = static_cast<int>(::SendMessageW(Ctl(kLanguage), CB_GETITEMHEIGHT, static_cast<WPARAM>(-1), 0)) + Px(8);
+                const int lh = TextHeight(kLblLanguage, labelW + Px(4));
+                place(kLblLanguage, left, y + (boxH - lh) / 2, labelW + Px(4), lh);
+                place(kLanguage, valueX, y, std::min(LanguageBoxWidth(), textRight - valueX), Px(240));
+                y += boxH + Px(8);
             }
             // Install options, inline (no separate page).
             if (Visible(kOScopeUser)) {
@@ -930,7 +1066,15 @@ void Window::Layout() {
             stack(kLSub, Px(12), width);
             // The license takes all the height left above the accept checkbox and the bottom bar.
             const int footerTop = client.bottom - Px(24) - Px(32) - Px(16);
-            stack(kLText, Px(12), width, std::max(Px(120), footerTop - y - Px(12) - Px(22)));
+            if (Visible(kLNote)) {
+                // The note sits under the list; the list takes what is left of the height.
+                const int noteH = TextHeight(kLNote, width);
+                stack(kLList, Px(8), width, std::max(Px(120), footerTop - y - Px(8) - noteH));
+                stack(kLNote, 0, width, noteH);
+            } else {
+                stack(kLList, 0, width, std::max(Px(120), footerTop - y));
+            }
+            stack(kLText, Px(12), width, std::max(Px(120), footerTop - y - (Visible(kLAccept) ? Px(12) + Px(22) : 0)));
             stack(kLAccept, 0, width, Px(22));
             break;
         }
@@ -953,9 +1097,12 @@ void Window::Layout() {
         Button_GetIdealSize(Ctl(id), &ideal);
         return std::max(Px(96), static_cast<int>(ideal.cx) + Px(24));
     };
+    // A back action is an ordinary button at the left edge; other secondary actions (Repair) stay at the right.
+    const bool backAtLeft = secondaryBack_ && Visible(kSecondary);
+    if (backAtLeft) place(kSecondary, left, footerY, buttonWidth(kSecondary), buttonH);
     int x = right;
     for (int id : {static_cast<int>(IDCANCEL), static_cast<int>(IDOK), static_cast<int>(kSecondary)}) {
-        if (!Visible(id)) continue;
+        if (!Visible(id) || (backAtLeft && id == kSecondary)) continue;
         const int w = buttonWidth(id);
         x -= w;
         place(id, x, footerY, w, buttonH);
@@ -1074,16 +1221,394 @@ void Window::DrawStatus(const DRAWITEMSTRUCT* di) {
     ::SelectObject(di->hDC, old);
 }
 
+int Window::FontHeight(HFONT font) const {
+    HDC dc = ::GetDC(hwnd_);
+    HGDIOBJ old = ::SelectObject(dc, font);
+    TEXTMETRICW tm{};
+    ::GetTextMetricsW(dc, &tm);
+    ::SelectObject(dc, old);
+    ::ReleaseDC(hwnd_, dc);
+    return tm.tmHeight;
+}
+
+// The rows of ui.licenseList, the way the hello gives them: groups of components, each group with an optional title.
+void Window::FillLicenseList() {
+    licenseRows_.clear();
+    std::wstring note;
+    if (LicenseInline() || LicenseStep()) {
+        const Value& list = hello_["ui"]["licenseList"];
+        const auto& groups = list["groups"].array();
+        bool firstGroup = true;
+        for (size_t g = 0; g < groups.size(); ++g) {
+            const auto& items = groups[g]["items"].array();
+            if (items.empty()) continue;
+            bool gap = !firstGroup;
+            firstGroup = false;
+            if (const std::wstring title = groups[g]["title"].asWide(); !title.empty()) {
+                LicenseRow row;
+                row.title = true;
+                row.gap = gap;
+                row.group = g;
+                row.name = title;
+                licenseRows_.push_back(row);
+                gap = false;
+            }
+            for (size_t i = 0; i < items.size(); ++i) {
+                LicenseRow row;
+                row.gap = gap && i == 0;
+                row.first = i == 0;
+                row.last = i + 1 == items.size();
+                row.group = g;
+                row.item = i;
+                row.name = items[i]["name"].asWide();
+                row.role = items[i]["role"].asWide();
+                row.credit = items[i]["credit"].asWide();
+                row.license = items[i]["license"].asWide();
+                licenseRows_.push_back(row);
+            }
+        }
+        if (!licenseRows_.empty() && list["note"].isObject()) {
+            const std::wstring title = list["note"]["title"].asWide(), body = ToCrLf(list["note"]["text"].asWide());
+            note = title.empty() ? body : body.empty() ? title : title + L"\r\n" + body;
+        }
+    }
+    SetText(kLNote, note);
+
+    HWND list = Ctl(kLList);
+    ::SendMessageW(list, WM_SETREDRAW, FALSE, 0);
+    ::SendMessageW(list, LB_RESETCONTENT, 0, 0);
+    licenseHot_ = licensePressed_ = -1;
+    for (const LicenseRow& row : licenseRows_) {
+        // The string is what assistive technology reads: the name with the role and the license.
+        std::wstring label = row.name;
+        if (!row.title) {
+            if (!row.role.empty()) label += L" \x2014 " + row.role;
+            label += L", " + row.license;
+        }
+        ::SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+    }
+    ::SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+    RefreshLicenseHeights();
+    if (LicenseSelectable(licenseFocusRow_)) ::SendMessageW(list, LB_SETCURSEL, static_cast<WPARAM>(licenseFocusRow_), 0);
+}
+
+int Window::LicenseRowHeight(const LicenseRow& row) const {
+    const int gap = row.gap ? Px(16) : 0;
+    if (row.title) return gap + FontHeight(theme_.bodyStrong) + Px(8);
+    int h = gap + 1 + Px(10) * 2 + FontHeight(theme_.bodyStrong);  // the line above the row, the padding, the name
+    if (!row.credit.empty()) h += FontHeight(theme_.caption);
+    return h + (row.last ? 1 : 0);
+}
+
+void Window::RefreshLicenseHeights() {
+    HWND list = Ctl(kLList);
+    for (size_t i = 0; i < licenseRows_.size(); ++i) {
+        ::SendMessageW(list, LB_SETITEMHEIGHT, i, MAKELPARAM(LicenseRowHeight(licenseRows_[i]), 0));
+    }
+    ::InvalidateRect(list, nullptr, TRUE);
+}
+
+int Window::NextLicenseRow(int from, int dir) const {
+    for (int i = from + dir; i >= 0 && static_cast<size_t>(i) < licenseRows_.size(); i += dir) {
+        if (!licenseRows_[static_cast<size_t>(i)].title) return i;
+    }
+    return -1;
+}
+
+// What the license page shows: the one license, or (with ui.licenseList) the text of the row that was opened.
+void Window::UpdateLicenseView() {
+    if (!LicenseSelectable(licenseOpen_)) licenseOpen_ = -1;  // a language switch can change the rows
+    std::wstring heading = S("license.title"), subtitle = S(LicenseNeedsAccept() ? "license.subtitle" : "license.inlineSubtitle");
+    if (const LicenseRow* row = OpenedLicenseRow()) {
+        heading = row->name;
+        subtitle = row->license;
+        if (!row->role.empty()) subtitle += L" \x00B7 " + row->role;
+        SetText(kLText, ToCrLf(hello_["ui"]["licenseList"]["groups"].array()[row->group]["items"].array()[row->item]["text"].asWide()));
+    } else {
+        SetText(kLText, licenseBody_);
+    }
+    SetText(kLHeading, heading);
+    SetText(kLSub, subtitle);
+}
+
+void Window::OpenLicenseRow(int index) {
+    licenseOpen_ = index;
+    licenseFocusRow_ = index;
+    ShowPage(Page::License);
+}
+
+// The list: the row that was opened last (the first one on opening); a text: the back button.
+void Window::FocusLicense() {
+    if (LicenseListOn() && licenseOpen_ < 0) {
+        const int row = LicenseSelectable(licenseFocusRow_) ? licenseFocusRow_ : NextLicenseRow(-1, 1);
+        SelectLicenseRow(row);
+        ::SetFocus(Ctl(kLList));
+    } else {
+        ::SetFocus(Ctl(kSecondary));
+    }
+}
+
+void Window::EnterLicense() {
+    licenseOpen_ = licenseFocusRow_ = -1;
+    ShowPage(Page::License);
+}
+
+void Window::LicenseBack() {
+    if (LicenseListOn() && licenseOpen_ >= 0) {
+        licenseOpen_ = -1;
+        ShowPage(Page::License);
+        FocusLicense();  // the step style does not focus the list when it is shown: back from a text goes to its row
+    } else {
+        ShowPage(LicenseInline() ? licenseReturn_ : HasInputsPage() ? Page::Inputs : Page::Welcome);
+    }
+}
+
+void Window::SelectLicenseRow(int row) {
+    if (!LicenseSelectable(row)) return;
+    HWND list = Ctl(kLList);
+    ::SendMessageW(list, LB_SETCURSEL, static_cast<WPARAM>(row), 0);
+    // A group's title scrolls out of view just before its first row does: keep it with the row.
+    if (row > 0 && licenseRows_[static_cast<size_t>(row) - 1].title && ::SendMessageW(list, LB_GETTOPINDEX, 0, 0) >= row) {
+        ::SendMessageW(list, LB_SETTOPINDEX, static_cast<WPARAM>(row) - 1, 0);
+    }
+    licenseFocusRow_ = row;
+}
+
+void Window::MoveLicenseSelection(WPARAM key) {
+    HWND list = Ctl(kLList);
+    const int count = static_cast<int>(licenseRows_.size());
+    const int current = static_cast<int>(::SendMessageW(list, LB_GETCURSEL, 0, 0));
+    int target = -1;
+    switch (key) {
+        case VK_DOWN: target = NextLicenseRow(current, 1); break;
+        case VK_UP: target = NextLicenseRow(current, -1); break;
+        case VK_HOME: target = NextLicenseRow(-1, 1); break;
+        case VK_END: target = NextLicenseRow(count, -1); break;
+        case VK_NEXT:
+        case VK_PRIOR: {
+            // About a page of rows, counted by their heights; at least one row.
+            const int dir = key == VK_NEXT ? 1 : -1;
+            RECT client{};
+            ::GetClientRect(list, &client);
+            int used = 0;
+            target = current;
+            for (int i = current + dir; i >= 0 && i < count; i += dir) {
+                used += LicenseRowHeight(licenseRows_[static_cast<size_t>(i)]);
+                if (used > client.bottom) break;
+                if (!licenseRows_[static_cast<size_t>(i)].title) target = i;
+            }
+            if (target == current) target = NextLicenseRow(current, dir);
+            break;
+        }
+        default: break;
+    }
+    if (target >= 0 && target != current) {
+        SelectLicenseRow(target);
+        ::InvalidateRect(list, nullptr, FALSE);
+    }
+}
+
+int Window::LicenseRowAt(POINT pt) const {
+    HWND list = Ctl(kLList);
+    const int index = LOWORD(::SendMessageW(list, LB_ITEMFROMPOINT, 0, MAKELPARAM(pt.x, pt.y)));
+    RECT r{};
+    // The point can be in the empty area under the last row, where the list answers with the nearest row.
+    if (!LicenseSelectable(index) || ::SendMessageW(list, LB_GETITEMRECT, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(&r)) == LB_ERR ||
+        !::PtInRect(&r, pt)) {
+        return -1;
+    }
+    return index;
+}
+
+void Window::InvalidateLicenseRow(int index) {
+    RECT r{};
+    if (index >= 0 && ::SendMessageW(Ctl(kLList), LB_GETITEMRECT, static_cast<WPARAM>(index), reinterpret_cast<LPARAM>(&r)) != LB_ERR) {
+        ::InvalidateRect(Ctl(kLList), &r, FALSE);
+    }
+}
+
+void Window::SetLicenseHot(int index) {
+    if (index == licenseHot_) return;
+    const int old = licenseHot_;
+    licenseHot_ = index;
+    InvalidateLicenseRow(old);
+    InvalidateLicenseRow(index);
+}
+
+// A row of the list, like the licenses page of an app: a group title in semibold, or a card line with the name
+// (semibold) and role, the credit under it in the secondary colour, and "License ›" at the right. Drawn off screen so
+// a change of hover does not flicker.
+void Window::DrawLicenseRow(const DRAWITEMSTRUCT* di) {
+    if (di->itemID >= licenseRows_.size()) return;
+    const LicenseRow& row = licenseRows_[di->itemID];
+    const auto& c = theme_.colors();
+    const bool hc = theme_.highContrast();
+    const int w = di->rcItem.right - di->rcItem.left, h = di->rcItem.bottom - di->rcItem.top;
+    HDC dc = ::CreateCompatibleDC(di->hDC);
+    HBITMAP bitmap = ::CreateCompatibleBitmap(di->hDC, w, h);
+    HGDIOBJ oldBitmap = ::SelectObject(dc, bitmap);
+    RECT all{0, 0, w, h};
+    ::FillRect(dc, &all, theme_.baseBrush());
+    ::SetBkMode(dc, TRANSPARENT);
+    const int top = row.gap ? Px(16) : 0;
+    const auto text = [&](HFONT font, const std::wstring& s, RECT* r, UINT flags) {
+        HGDIOBJ old = ::SelectObject(dc, font);
+        ::DrawTextW(dc, s.c_str(), -1, r, DT_SINGLELINE | DT_NOPREFIX | flags);
+        ::SelectObject(dc, old);
+    };
+    if (row.title) {
+        ::SetTextColor(dc, c.text);
+        RECT r{0, top, w, h};
+        text(theme_.bodyStrong, row.name, &r, DT_END_ELLIPSIS);
+    } else {
+        const bool selected = (di->itemState & ODS_SELECTED) != 0, hot = static_cast<int>(di->itemID) == licenseHot_;
+        const bool marked = selected || hot;
+        COLORREF fill = c.layer, fg = c.text, secondary = c.textSecondary;
+        if (hc) {
+            if (marked) fill = ::GetSysColor(COLOR_HIGHLIGHT), fg = secondary = ::GetSysColor(COLOR_HIGHLIGHTTEXT);
+        } else if (marked) {
+            fill = Mix(c.layer, c.text, selected ? 9 : 5);
+        }
+        RECT card{0, top, w, h};
+        HBRUSH fillBrush = ::CreateSolidBrush(fill);
+        ::FillRect(dc, &card, fillBrush);
+        ::DeleteObject(fillBrush);
+        // The card's border, and the line between two rows (the line above every row; the last one also has the bottom).
+        HBRUSH lineBrush = ::CreateSolidBrush(c.stroke);
+        const RECT lines[] = {{0, top, w, top + 1}, {0, top, 1, h}, {w - 1, top, w, h}, {0, h - 1, w, h}};
+        for (size_t i = 0; i < 4; ++i) {
+            if (i == 3 && !row.last) continue;
+            ::FillRect(dc, &lines[i], lineBrush);
+        }
+        ::DeleteObject(lineBrush);
+
+        const int pad = Px(12), contentTop = top + 1 + Px(10);
+        const int nameH = FontHeight(theme_.bodyStrong), captionH = FontHeight(theme_.caption);
+        // "License ›" at the right, centred on the name's line.
+        const std::wstring tail = row.license + L" \x203A";
+        RECT measure{};
+        text(theme_.caption, tail, &measure, DT_CALCRECT);
+        const int tailW = measure.right - measure.left;
+        RECT tailRect{w - 1 - pad - tailW, contentTop + (nameH - captionH) / 2, w - 1 - pad, contentTop + nameH};
+        ::SetTextColor(dc, fg);
+        text(theme_.caption, tail, &tailRect, 0);
+        // "Name — role" in what is left of the line.
+        const int nameLeft = 1 + pad, nameRight = tailRect.left - pad;
+        RECT nameRect{nameLeft, contentTop, std::max(nameLeft, nameRight), contentTop + nameH};
+        measure = {};
+        text(theme_.bodyStrong, row.name, &measure, DT_CALCRECT);
+        text(theme_.bodyStrong, row.name, &nameRect, DT_END_ELLIPSIS);
+        const int nameW = std::min(static_cast<int>(measure.right - measure.left), static_cast<int>(nameRect.right - nameRect.left));
+        if (!row.role.empty() && nameLeft + nameW < nameRight) {
+            RECT roleRect{nameLeft + nameW, contentTop, nameRight, contentTop + nameH};
+            text(theme_.body, L" \x2014 " + row.role, &roleRect, DT_END_ELLIPSIS);
+        }
+        if (!row.credit.empty()) {
+            ::SetTextColor(dc, secondary);
+            RECT creditRect{nameLeft, contentTop + nameH, w - 1 - pad, contentTop + nameH + captionH};
+            text(theme_.caption, row.credit, &creditRect, DT_END_ELLIPSIS);
+        }
+        // The keyboard focus, unless the window hides it until the keyboard is used.
+        if ((di->itemState & ODS_FOCUS) && !(di->itemState & ODS_NOFOCUSRECT)) {
+            RECT focus{Px(3), top + Px(3), w - Px(3), h - Px(3)};
+            ::SetTextColor(dc, fg);
+            ::DrawFocusRect(dc, &focus);
+        }
+    }
+    ::BitBlt(di->hDC, di->rcItem.left, di->rcItem.top, w, h, dc, 0, 0, SRCCOPY);
+    ::SelectObject(dc, oldBitmap);
+    ::DeleteObject(bitmap);
+    ::DeleteDC(dc);
+}
+
+// The list's own messages: the pointer (hover, a click opens on release), the keys (arrows skip the group titles; Enter
+// and Space open the row). Opening is posted: the list is hidden by it, which must not happen inside its own message.
+LRESULT CALLBACK Window::ListProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR self) {
+    Window* win = reinterpret_cast<Window*>(self);
+    const auto point = [&] { return POINT{GET_X_LPARAM(l), GET_Y_LPARAM(l)}; };
+    switch (m) {
+        case WM_GETDLGCODE: {
+            LRESULT code = ::DefSubclassProc(h, m, w, l);
+            const MSG* msg = reinterpret_cast<const MSG*>(l);
+            if (msg && msg->message == WM_KEYDOWN && msg->wParam == VK_RETURN) code |= DLGC_WANTMESSAGE;  // else the dialog manager presses the default button
+            return code;
+        }
+        case WM_SETFOCUS:  // reached with Tab (the step style): the list gets its first component selected
+            if (::SendMessageW(h, LB_GETCURSEL, 0, 0) < 0) win->SelectLicenseRow(win->NextLicenseRow(-1, 1));
+            break;
+        case WM_CHAR: return 0;  // no type-ahead: it would select the group titles
+        case WM_KEYDOWN:
+            switch (w) {
+                case VK_UP:
+                case VK_DOWN:
+                case VK_HOME:
+                case VK_END:
+                case VK_PRIOR:
+                case VK_NEXT:
+                case VK_RETURN:
+                case VK_SPACE: {
+                    ::SendMessageW(win->hwnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_CLEAR, UISF_HIDEFOCUS | UISF_HIDEACCEL), 0);
+                    const int current = static_cast<int>(::SendMessageW(h, LB_GETCURSEL, 0, 0));
+                    if (w == VK_RETURN || w == VK_SPACE) {
+                        if (win->LicenseSelectable(current)) ::PostMessageW(win->hwnd_, WM_APP_LICENSE, static_cast<WPARAM>(current), 0);
+                    } else {
+                        win->MoveLicenseSelection(w);
+                    }
+                    ::InvalidateRect(h, nullptr, FALSE);
+                    return 0;
+                }
+                default: break;
+            }
+            break;
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK: {
+            win->licensePressed_ = win->LicenseRowAt(point());
+            if (win->licensePressed_ < 0) {  // a group title or the empty area: nothing to select
+                ::SetFocus(h);
+                return 0;
+            }
+            return ::DefSubclassProc(h, WM_LBUTTONDOWN, w, l);
+        }
+        case WM_LBUTTONUP: {
+            const LRESULT r = ::DefSubclassProc(h, m, w, l);
+            const int row = win->LicenseRowAt(point());
+            if (row >= 0 && row == win->licensePressed_) ::PostMessageW(win->hwnd_, WM_APP_LICENSE, static_cast<WPARAM>(row), 0);
+            win->licensePressed_ = -1;
+            return r;
+        }
+        case WM_MOUSEMOVE: {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, h, 0};
+            ::TrackMouseEvent(&track);
+            const int row = win->LicenseRowAt(point());
+            win->SetLicenseHot(row);
+            if ((w & MK_LBUTTON) && row < 0) return 0;  // a drag must not select a group title
+            break;
+        }
+        case WM_MOUSELEAVE: win->SetLicenseHot(-1); break;
+        case WM_MOUSEWHEEL:
+        case WM_VSCROLL: {
+            const LRESULT r = ::DefSubclassProc(h, m, w, l);  // the rows move under a pointer that does not
+            POINT p{};
+            ::GetCursorPos(&p);
+            ::ScreenToClient(h, &p);
+            win->SetLicenseHot(win->LicenseRowAt(p));
+            return r;
+        }
+        default: break;
+    }
+    return ::DefSubclassProc(h, m, w, l);
+}
+
 void Window::OnPrimary() {
     switch (page_) {
         case Page::Welcome:
             if (HasInputsPage()) ShowPage(Page::Inputs);
-            else if (LicensePageInFlow()) ShowPage(Page::License);
+            else if (LicensePageInFlow()) EnterLicense();
             else StartInstall();
             break;
         case Page::Inputs:
             if (!InputsValid()) break;
-            if (LicensePageInFlow()) ShowPage(Page::License);
+            if (LicensePageInFlow()) EnterLicense();
             else StartInstall();
             break;
         case Page::License: StartInstall(); break;
@@ -1105,7 +1630,7 @@ void Window::OnSecondary() {
             if (CanRepair()) StartRepair();
             break;
         case Page::Inputs: ShowPage(Page::Welcome); break;
-        case Page::License: ShowPage(LicenseInline() ? licenseReturn_ : HasInputsPage() ? Page::Inputs : Page::Welcome); break;
+        case Page::License: LicenseBack(); break;
         default: break;
     }
 }
@@ -1316,6 +1841,102 @@ void Window::OnScopeChanged() {
     CheckPath(userPickedPath_ ? installDir_ : hello_["options"][scope == L"machine" ? "machineDir" : "userDir"].asWide());
 }
 
+// ---- language picker (ui.languages) ----------------------------------------------------------------------------
+
+// The items are the languages' own names and do not change with the language; the selection is the session's language.
+void Window::FillLanguages() {
+    HWND combo = Ctl(kLanguage);
+    ::SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    const std::wstring current = hello_["language"].asWide();
+    int selected = -1, k = 0;
+    for (const auto& language : hello_["ui"]["languages"].array()) {
+        const std::wstring name = language["name"].asWide();
+        ::SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+        if (EqualsIgnoreCase(language["tag"].asWide(), current)) selected = k;
+        ++k;
+    }
+    ::SendMessageW(combo, CB_SETCURSEL, static_cast<WPARAM>(selected), 0);
+}
+
+// The closed box is as wide as the longest language name, the drop-down arrow and some padding, at the current DPI.
+int Window::LanguageBoxWidth() const {
+    HWND combo = Ctl(kLanguage);
+    HDC dc = ::GetDC(combo);
+    HGDIOBJ old = ::SelectObject(dc, reinterpret_cast<HFONT>(::SendMessageW(combo, WM_GETFONT, 0, 0)));
+    int widest = 0;
+    for (const auto& language : hello_["ui"]["languages"].array()) {
+        const std::wstring name = language["name"].asWide();
+        SIZE sz{};
+        ::GetTextExtentPoint32W(dc, name.c_str(), static_cast<int>(name.size()), &sz);
+        widest = std::max(widest, static_cast<int>(sz.cx));
+    }
+    ::SelectObject(dc, old);
+    ::ReleaseDC(combo, dc);
+    return widest + ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_) + Px(20);
+}
+
+// The texts of the Settings page in the current language: labels, descriptions, the names in the lists of choice
+// fields. The controls, their values and their selection stay.
+void Window::ApplyInputTexts() {
+    for (size_t i = 0; i < Inputs().size(); ++i) {
+        const Value& input = Inputs()[i];
+        ::SetWindowTextW(InputCtl(i, kInputLabel), input["label"].asWide().c_str());
+        ::SetWindowTextW(InputCtl(i, kInputDescription), input["description"].asWide().c_str());
+        if (input["type"].asString() == "choice") {
+            HWND list = InputCtl(i, kInputControl);
+            const LRESULT selected = ::SendMessageW(list, CB_GETCURSEL, 0, 0);
+            const auto& choices = input["choices"].array();
+            if (static_cast<size_t>(::SendMessageW(list, CB_GETCOUNT, 0, 0)) != choices.size()) {
+                ::SendMessageW(list, CB_RESETCONTENT, 0, 0);
+                for (const auto& choice : choices) {
+                    const std::wstring text = choice["label"].asWide();
+                    ::SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+                }
+            } else {
+                for (size_t k = 0; k < choices.size(); ++k) {
+                    const std::wstring text = choices[k]["label"].asWide();
+                    ::SendMessageW(list, CB_DELETESTRING, k, 0);
+                    ::SendMessageW(list, CB_INSERTSTRING, k, reinterpret_cast<LPARAM>(text.c_str()));
+                }
+            }
+            ::SendMessageW(list, CB_SETCURSEL, static_cast<WPARAM>(selected), 0);
+        }
+    }
+}
+
+// The user chose a language: the controller switches the session (strings, package labels, license) and the window
+// takes the new texts. Only texts change: no control is created or destroyed and no value, check state or selection is
+// touched, so what the user has set (folder, scope, options, variant, settings) stays as it is. A control that keeps its
+// text and place is not repainted (SetText skips equal text; the window clips its children), so the check boxes of the
+// package do not blink; the moved and reworded ones are laid out in one pass (Layout).
+void Window::OnLanguageChosen() {
+    if (!LanguagePickerOn() || page_ != Page::Welcome) return;
+    HWND combo = Ctl(kLanguage);
+    const LRESULT selected = ::SendMessageW(combo, CB_GETCURSEL, 0, 0);
+    const auto& languages = hello_["ui"]["languages"].array();
+    if (selected < 0 || static_cast<size_t>(selected) >= languages.size()) return;
+    const std::wstring tag = languages[static_cast<size_t>(selected)]["tag"].asWide();
+    if (EqualsIgnoreCase(tag, hello_["language"].asWide())) return;
+    if (!c_.SetLanguage(tag)) {
+        FillLanguages();  // refused: show the language that is still in use
+        return;
+    }
+
+    hello_ = c_.Hello(L"");
+    ::SetWindowTextW(hwnd_, WindowTitle().c_str());
+    ApplyStaticText();
+    ApplyHelloTexts();
+    ApplyInputTexts();
+    if (Checked(kLAccept)) Button_SetCheck(Ctl(kLAccept), BST_UNCHECKED);  // the license text changed: an acceptance of the old one does not carry over
+    applyingHello_ = true;
+    for (size_t i = 0; i < Inputs().size(); ++i) OnInputChanged(i, false);  // re-checks the value, which also re-words its error message
+    applyingHello_ = false;
+    UpdateNotice();
+    UpdateInfoLines();
+    if (!pathOk_) CheckPath(installDir_);  // the folder's error text was in the old language
+    if (panel_) LayoutPanel();
+    ShowPage(Page::Welcome, true);  // the focus stays on the language list
+}
 void Window::Browse() {
     IFileOpenDialog* dialog = nullptr;
     if (FAILED(::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return;
@@ -1661,9 +2282,10 @@ LRESULT Window::Handle(UINT m, WPARAM w, LPARAM l) {
             HBRUSH brush = theme_.baseBrush();
             COLORREF bg = c.base, fg = c.text;
             if (id == kInfo) brush = theme_.infoBrush(), bg = c.infoFill;
-            if (id == kLText || id == kResultDetail || inputPart == kInputControl || m == WM_CTLCOLORLISTBOX) brush = theme_.editBrush(), bg = c.editFill;
-            if (id == kLblPublisher || id == kLblVersion || id == kLblLocation || id == kLblSize || id == kOScopeLabel || id == kOVariantLabel || id == kOVariantDesc || id == kUserDataPaths || id == kDescription || id == kPDetail || id == kPPercent || id == kResultCode || id == kRepairNote || inputPart == kInputDescription) fg = c.textSecondary;
-            if (id == kSignature || id == kLicenseInline) fg = c.textSecondary;
+            if (id == kLText || id == kResultDetail || inputPart == kInputControl || id == kLanguage || (m == WM_CTLCOLORLISTBOX && id != kLList)) brush = theme_.editBrush(), bg = c.editFill;
+            if (id == kLNote) fg = c.textSecondary;
+            if (id == kLblPublisher || id == kLblVersion || id == kLblLocation || id == kLblSize || id == kLblLanguage || id == kOScopeLabel || id == kOVariantLabel || id == kOVariantDesc || id == kUserDataPaths || id == kDescription || id == kPDetail || id == kPPercent || id == kResultCode || id == kRepairNote || inputPart == kInputDescription) fg = c.textSecondary;
+            if (id == kSignature) fg = c.textSecondary;
             if (id == kDirError || inputPart == kInputError) fg = c.critical;
             ::SetTextColor(dc, fg);
             ::SetBkColor(dc, bg);
@@ -1682,6 +2304,7 @@ LRESULT Window::Handle(UINT m, WPARAM w, LPARAM l) {
                     const auto* link = reinterpret_cast<const NMLINK*>(l);
                     if (n->idFrom == kLicenseInline) {
                         licenseReturn_ = page_;
+                        licenseOpen_ = licenseFocusRow_ = -1;
                         ShowPage(Page::License);
                     } else {
                         c_.OpenLink(static_cast<size_t>(_wtoi(link->item.szID)));
@@ -1691,20 +2314,39 @@ LRESULT Window::Handle(UINT m, WPARAM w, LPARAM l) {
             }
             break;
         }
+        case WM_MEASUREITEM: {
+            auto* mi = reinterpret_cast<MEASUREITEMSTRUCT*>(l);
+            if (mi->CtlID != kLList) break;
+            if (mi->itemID < licenseRows_.size()) mi->itemHeight = static_cast<UINT>(LicenseRowHeight(licenseRows_[mi->itemID]));
+            return TRUE;
+        }
         case WM_DRAWITEM:
             if (w == kStatus) {
                 DrawStatus(reinterpret_cast<DRAWITEMSTRUCT*>(l));
                 return TRUE;
             }
+            if (w == kLList) {
+                DrawLicenseRow(reinterpret_cast<DRAWITEMSTRUCT*>(l));
+                return TRUE;
+            }
             break;
+        case WM_APP_LICENSE:
+            if (page_ == Page::License && LicenseListOn() && licenseOpen_ < 0 && LicenseSelectable(static_cast<int>(w))) OpenLicenseRow(static_cast<int>(w));
+            return 0;
         case DM_GETDEFID:
             return MAKELRESULT(IDOK, DC_HASDEFID);
         case WM_COMMAND: {
             const int id = LOWORD(w), code = HIWORD(w);
-            if (id == IDOK && Visible(IDOK) && ::IsWindowEnabled(Ctl(IDOK))) OnPrimary();
+            // Esc while only reading (inline license, a row's text): back one level, not "close the installer". On the
+            // step's list or text it is Cancel, as on every page.
+            if (LicenseReadOnly() && id == IDCANCEL) OnSecondary();
+            else if (id == IDOK && Visible(IDOK) && ::IsWindowEnabled(Ctl(IDOK))) OnPrimary();
             else if (id == IDCANCEL) RequestClose();
             else if (id == kSecondary) OnSecondary();
             else if (id == kChange) Browse();
+            else if (id == kLanguage) {
+                if (code == CBN_SELCHANGE) OnLanguageChosen();
+            }
             else if (id == kUpdateButton && page_ == Page::Welcome && !c_.Running()) {
                 // The updater opens its own window (download, verification, the new Setup.exe); this session ends.
                 if (c_.StartUpdate()) {

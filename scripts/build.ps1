@@ -6,6 +6,8 @@
 .PARAMETER Skip           Components to skip: Native, WinUI, Managed, Builder, Tests
 .PARAMETER MaxCompilers   At most this many C++ compiler processes at once (0 = one per CPU). The WinUI front end's
                           precompiled header is large; machines with little memory per core need a lower number.
+.PARAMETER MSBuild        Path to the MSBuild.exe to use instead of the newest Visual Studio found by vswhere, e.g. when only an
+                          older installation has the UWP C++ tools (Windows Store application type) the WinUI front end needs.
 .PARAMETER NoPch          Build the WinUI front end without its precompiled header, for machines that cannot reserve
                           the memory for it (error C3859 / C1076). Slower, same output.
 #>
@@ -14,6 +16,7 @@ param(
     [string[]] $Platforms = @('x64'),
     [string[]] $Skip = @(),
     [int] $MaxCompilers = 0,
+    [string] $MSBuild = '',
     [switch] $NoPch
 )
 $ErrorActionPreference = 'Stop'
@@ -39,7 +42,7 @@ function Invoke-Step([string] $name, [scriptblock] $action) {
     Write-Host ("    done in {0:N1}s" -f $sw.Elapsed.TotalSeconds) -ForegroundColor DarkGray
 }
 
-$msbuild = Find-MSBuild
+$msbuild = if ($MSBuild) { (Resolve-Path $MSBuild).Path } else { Find-MSBuild }
 $nuget = Join-Path $root 'out\tools\nuget.exe'
 if (-not (Test-Path $nuget)) {
     New-Item -ItemType Directory -Force (Split-Path $nuget) | Out-Null

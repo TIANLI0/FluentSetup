@@ -73,6 +73,9 @@ struct InstallOptions {
     // Setup.exe /channel (an update passes on the one it was asked for): the update channel to record. "" = keep the
     // installed one, or none (update.channel applies).
     std::wstring updateChannel;
+    // The UI language of this session (a tag such as ru-RU), recorded so that uninstall.exe and /modify open in it.
+    // "" = keep the installed one.
+    std::wstring language;
 };
 json::Value OptionsToJson(const InstallOptions& o);
 bool OptionsFromJson(const json::Value& v, InstallOptions& o);

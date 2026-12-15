@@ -208,17 +208,69 @@ public sealed class UiSettings
     /// <summary>firstInstall (default) | always: also before upgrades and reinstalls.</summary>
     public string LicenseMode { get; set; } = "firstInstall";
     /// <summary>page (default): a license page with "I accept" | inline: the first page says that installing accepts
-    /// the license and links to it; no extra page or checkbox.</summary>
+    /// the license and links to it; no extra page or checkbox | step: the license is the second step of the install
+    /// (no checkbox: Install on that step accepts it).</summary>
     public string LicenseStyle { get; set; } = "page";
+    /// <summary>With <see cref="LicenseStyle"/> "inline" or "step": the license (link or step) shows a list of components with their own licenses
+    /// instead of one text. <see cref="License"/>/<see cref="Licenses"/> stay the accepted text for quiet installs and
+    /// winget. null = no list.</summary>
+    public LicenseListSettings? LicenseList { get; set; }
     /// <summary>Folder with one &lt;language&gt;.json per language (option labels, action names, license, strings).</summary>
     public string Localization { get; set; } = "";
     /// <summary>auto | a built-in language (en-US, zh-CN, zh-TW, ja-JP, ko-KR, de-DE, fr-FR, es-ES, pt-BR, ru-RU, it-IT) |
     /// a language the package brings strings for.</summary>
     public string DefaultLanguage { get; set; } = "auto";
+    /// <summary>The languages the installer offers, as tags (e.g. ["en-US", "ru-RU"]); each must be a built-in language or
+    /// one the package brings strings for. Empty (default) = every built-in language and every package language, as
+    /// before. When set, the language picked from <see cref="DefaultLanguage"/> or the Windows display languages comes only
+    /// from this list (the first entry when none matches), and the first page offers the list as a picker.</summary>
+    public List<string> Languages { get; set; } = [];
+    /// <summary>Show the language picker on the first page when <see cref="Languages"/> has more than one entry (default).
+    /// false: the list still limits the automatic choice, but the user is not asked.</summary>
+    public bool LanguagePicker { get; set; } = true;
     /// <summary>Per-language overrides of installer strings, e.g. { "zh-CN": { "welcome.body": "…" } }.</summary>
     public Dictionary<string, Dictionary<string, string>> Strings { get; set; } = [];
     /// <summary>Image (.png, .jpg or .bmp, up to 1 MB; about 4:1, e.g. 960×240) shown at the top of the installer's first page.</summary>
     public string Banner { get; set; } = "";
+    [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
+}
+
+/// <summary>ui.licenseList: licenses shown as grouped lists (like an "Open-source licenses" page); a click opens the text.</summary>
+public sealed class LicenseListSettings
+{
+    public List<LicenseGroup> Groups { get; set; } = [];
+    /// <summary>A short remark under the list (e.g. where the models come from).</summary>
+    public LicenseNote? Note { get; set; }
+    [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
+}
+
+public sealed class LicenseGroup
+{
+    /// <summary>Heading above the group's rows, per language. Empty = none.</summary>
+    public Dictionary<string, string> Title { get; set; } = [];
+    public List<LicenseItem> Items { get; set; } = [];
+    [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
+}
+
+public sealed class LicenseItem
+{
+    /// <summary>Component name (not translated).</summary>
+    public string Name { get; set; } = "";
+    /// <summary>What it is used for, per language, e.g. { "en-US": "runs the models" }.</summary>
+    public Dictionary<string, string> Role { get; set; } = [];
+    /// <summary>Short license name shown at the right of the row, e.g. "MIT".</summary>
+    public string License { get; set; } = "";
+    /// <summary>Copyright or origin line under the name, per language.</summary>
+    public Dictionary<string, string> Credit { get; set; } = [];
+    /// <summary>Plain-text files (relative to the project file or absolute); shown one after another.</summary>
+    public List<string> Files { get; set; } = [];
+    [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
+}
+
+public sealed class LicenseNote
+{
+    public Dictionary<string, string> Title { get; set; } = [];
+    public Dictionary<string, string> Text { get; set; } = [];
     [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
 }
 

@@ -31,6 +31,17 @@ public static class ProjectPaths
         for (var i = 0; i < p.Files.Variants.Count; i++) p.Files.Variants[i].Source = Move($"files.variants[{i}].source", p.Files.Variants[i].Source);
         p.Ui.License = Move("ui.license", p.Ui.License);
         foreach (var lang in p.Ui.Licenses.Keys.ToList()) p.Ui.Licenses[lang] = Move($"ui.licenses.{lang}", p.Ui.Licenses[lang]);
+        if (p.Ui.LicenseList is { } list)
+        {
+            for (var g = 0; g < list.Groups.Count; g++)
+            {
+                for (var i = 0; i < list.Groups[g].Items.Count; i++)
+                {
+                    var files = list.Groups[g].Items[i].Files;
+                    for (var f = 0; f < files.Count; f++) files[f] = Move($"ui.licenseList.groups[{g}].items[{i}].files[{f}]", files[f]);
+                }
+            }
+        }
         p.Ui.Localization = Move("ui.localization", p.Ui.Localization);
         p.Ui.Banner = Move("ui.banner", p.Ui.Banner);
         p.Output.Directory = Move("output.directory", p.Output.Directory);

@@ -142,6 +142,29 @@ public sealed class PackageBuilder
             throw new BuildFailedException($"Unknown variant: {string.Join(", ", missing)}.", [Diagnostic.Create(Severity.Error, "FS1662", "output.variants", $"No variant {string.Join(", ", missing)} in files.variants.")]);
         return [.. all.Where(v => wanted.Contains(v.Id))];
     }
+    /// <summary>
+    /// The text of every row of ui.licenseList, in group and row order (null = no list): its files read as UTF-8 without a
+    /// BOM and with LF line ends; with more than one file each follows a separator line with the file's name.
+    /// </summary>
+    internal static string[]? ReadLicenseList(SetupProject project, string projectDir)
+    {
+        if (project.Ui.LicenseList is not { } list) return null;
+        var texts = new List<string>();
+        foreach (var item in list.Groups.SelectMany(g => g.Items))
+        {
+            var sb = new StringBuilder();
+            foreach (var file in item.Files)
+            {
+                var path = ProjectValidator.Resolve(projectDir, file);
+                var text = File.ReadAllText(path, new UTF8Encoding(false)).Replace("\r\n", "\n");
+                if (item.Files.Count > 1) sb.Append(sb.Length == 0 ? "" : "\n\n").Append("--- ").Append(Path.GetFileName(path)).Append(" ---\n\n");
+                sb.Append(text.TrimEnd('\n'));
+            }
+            texts.Add(sb.ToString());
+        }
+        return [.. texts];
+    }
+
     private static void Build(SetupProject project, string projectPath, BuildOptions options, BuildReport report, string tempDir,
                               Action<string> setPartial, IProgress<BuildProgress>? progress, Action<string> log, CancellationToken ct)
     {
@@ -371,7 +394,8 @@ public sealed class PackageBuilder
             var license = string.IsNullOrEmpty(project.Ui.License) ? "" : File.ReadAllText(ProjectValidator.Resolve(projectDir, project.Ui.License));
             var texts = Localization.Load(project, projectDir);
             var licenses = texts.LicenseFiles.ToDictionary(kv => kv.Key, kv => File.ReadAllText(kv.Value));
-            var headerJson = HeaderWriter.Write(project, texts, variants, arch, license, licenses, payloadRecords, results, collected.Directories, uiRecord, ui,
+            var licenseList = ReadLicenseList(project, projectDir);
+            var headerJson = HeaderWriter.Write(project, texts, variants, arch, license, licenses, licenseList, payloadRecords, results, collected.Directories, uiRecord, ui,
                                                 includeUi, bannerName, bundled, redistRecords, redist, options.TestHooks, null);
             if ((options.Sign ?? project.Signing.Enabled) && project.Signing.SignUninstaller)
             {
@@ -384,7 +408,7 @@ public sealed class PackageBuilder
                 output.ReadExactly(stubBytes);
                 output.Position = end;
                 var image = UninstallerImage.Create(project, projectDir, stubBytes, overlayStart, headerJson, ui is null ? [] : [ui.TempFile], tempDir, log);
-                headerJson = HeaderWriter.Write(project, texts, variants, arch, license, licenses, payloadRecords, results, collected.Directories, uiRecord, ui,
+                headerJson = HeaderWriter.Write(project, texts, variants, arch, license, licenses, licenseList, payloadRecords, results, collected.Directories, uiRecord, ui,
                                                 includeUi, bannerName, bundled, redistRecords, redist, options.TestHooks, image);
                 report.UninstallerSigned = true;
             }
@@ -708,7 +732,7 @@ public sealed class PackageBuilder
     /// <summary>Package header (see docs/package-format.md and src/Install.Core/package.cpp).</summary>
     internal static class HeaderWriter
     {
-        public static byte[] Write(SetupProject p, Localization.Texts texts, IReadOnlyList<VariantSettings> variants, string arch, string license, Dictionary<string, string> licenses, List<StreamRecord> payload, CompressedStream[] payloadStreams,
+        public static byte[] Write(SetupProject p, Localization.Texts texts, IReadOnlyList<VariantSettings> variants, string arch, string license, Dictionary<string, string> licenses, string[]? licenseList, List<StreamRecord> payload, CompressedStream[] payloadStreams,
                                    List<string> directories, StreamRecord? uiRecord, CompressedStream? ui, bool includeUi, string? bannerName,
                                    IReadOnlyDictionary<PrerequisiteSource, string> bundled, List<StreamRecord> redistRecords, CompressedStream[] redist,
                                    bool testHooks, UninstallerImage.Image? uninstallerImage)
@@ -824,7 +848,12 @@ public sealed class PackageBuilder
                 w.WriteEndObject();
                 w.WriteString("licenseMode", p.Ui.LicenseMode);
                 w.WriteString("licenseStyle", p.Ui.LicenseStyle);
+                if (p.Ui.LicenseList is { } list && licenseList is not null && p.Ui.LicenseStyle is "inline" or "step") WriteLicenseList(w, list, licenseList);
                 w.WriteString("defaultLanguage", p.Ui.DefaultLanguage);
+                w.WriteStartArray("languages");
+                foreach (var tag in p.Ui.Languages) w.WriteStringValue(tag);
+                w.WriteEndArray();
+                w.WriteBoolean("languagePicker", p.Ui.LanguagePicker);
                 if (bannerName is not null) w.WriteString("banner", bannerName);
                 w.WriteStartObject("strings");
                 foreach (var (lang, table) in texts.Strings)
@@ -885,6 +914,47 @@ public sealed class PackageBuilder
         {
             w.WriteStartObject(name);
             foreach (var (lang, s) in text) w.WriteString(lang, s);
+            w.WriteEndObject();
+        }
+
+        /// <summary>ui.licenseList with the file texts embedded; headings, roles, credits and the note stay per-language objects
+        /// and are left out when empty.</summary>
+        private static void WriteLicenseList(Utf8JsonWriter w, LicenseListSettings list, string[] texts)
+        {
+            void Optional(string name, Dictionary<string, string> text)
+            {
+                if (text.Count > 0) WriteLocalized(w, name, text);
+            }
+
+            w.WriteStartObject("licenseList");
+            w.WriteStartArray("groups");
+            var at = 0;
+            foreach (var group in list.Groups)
+            {
+                w.WriteStartObject();
+                Optional("title", group.Title);
+                w.WriteStartArray("items");
+                foreach (var item in group.Items)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("name", item.Name);
+                    Optional("role", item.Role);
+                    w.WriteString("license", item.License);
+                    Optional("credit", item.Credit);
+                    w.WriteString("text", texts[at++]);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            if (list.Note is { } note && (note.Title.Count > 0 || note.Text.Count > 0))
+            {
+                w.WriteStartObject("note");
+                WriteLocalized(w, "title", note.Title);
+                WriteLocalized(w, "text", note.Text);
+                w.WriteEndObject();
+            }
             w.WriteEndObject();
         }
 

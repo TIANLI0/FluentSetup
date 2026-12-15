@@ -49,7 +49,7 @@ paths work but make the project machine-specific.
 | Settings/data to ask about on uninstall | `uninstall.userData: { "paths": ["{LocalAppData}\\App"], "default": false }`: a checkbox on the uninstall page; silent uninstalls keep the data unless `/remove-user-data`. |
 | Things the app did with administrator rights (ETW sessions, service permissions, scheduled tasks, ProgramData files) | `uninstall.elevated` (§8): undone with one UAC prompt during an interactive per-user uninstall, directly in a per-machine one. |
 | The app updates itself by running the new Setup.exe silently | It can keep its Inno Setup / NSIS command line (§11). `install.relaunchArguments` = arguments when it passes `/relaunch` (Inno `/RELAUNCH=1`). |
-| License / agreement | `ui.license` or per-language files; `ui.licenseMode: "always"` to show it on every update; `ui.licenseStyle: "inline"` for "By installing, you accept the license terms" on the first page instead of a license page. |
+| License / agreement | `ui.license` or per-language files; `ui.licenseMode: "always"` to show it on every update; `ui.licenseStyle: "inline"` for "By installing, you accept the license terms" on the first page instead of a license page, or `"step"` for the license as the second step without an accept box (Install accepts it). |
 | Links in the installer (GitHub, help, release notes) | `app.website`, `app.supportUrl`, `app.releaseNotesUrl`, `app.links: [{ "url": "https://github.com/owner/repo" }]` (up to 4; the label defaults to the site's name). |
 | File types the app opens, links it handles | `associations[]` (`extensions`, `progId`, `description`, `icon`) and `protocols[]` (`scheme`), §8a. |
 | More shortcuts (a second program, arguments, Startup folder) | `shortcuts[]` with `target`, `arguments`, `location: startMenu\|desktop\|startup`, `ifOption`. |
@@ -86,7 +86,7 @@ paths work but make the project machine-specific.
   "shortcuts": [], "associations": [], "protocols": [], "registry": [], "environment": [],
   "services": [], "firewall": [], "inputs": [], "configFiles": [],
   "uninstall": { "removeData": [], "removeScheduledTasks": [], "removeRunValues": [], "removeShortcuts": [] },
-  "ui": { "license": "", "licenseMode": "firstInstall", "licenseStyle": "page", "localization": "", "defaultLanguage": "auto", "strings": {},
+  "ui": { "license": "", "licenseMode": "firstInstall", "licenseStyle": "page", "localization": "", "defaultLanguage": "auto", "languages": [], "languagePicker": true, "strings": {},
           "theme": "system", "backdrop": "mica", "useSystemAccent": true },
   "output": { "directory": "dist", "fileName": "{AppName}-{Version}-Setup.exe", "architecture": "x64",
               "compression": "normal", "variants": [], "includeWinUI": true },
@@ -293,7 +293,7 @@ committed. Apps & features "Modify" runs `uninstall.exe /modify` (Change page + 
 | FS10xx | `app` |
 | FS11xx | `files` (FS1101 source, FS1106 bad glob, FS1107–FS1109 bad/duplicate target paths, FS1110 main executable missing, FS1111–FS1119 variants, FS1120–FS1124 source folder walk: unreadable folder, skipped link, too many files, file and folder clash, nothing to install) |
 | FS12xx | `install` (scope, directory templates, offers, Windows build) |
-| FS13xx | `ui` (FS1304 language, FS1306 license size, FS1311 licenseMode, FS1315 licenseStyle, FS1320–FS1328 localization) |
+| FS13xx | `ui` (FS1304 language, FS1306 license size, FS1311 licenseMode, FS1315 licenseStyle, FS1316–FS1318 languages, FS1319 and FS1329–FS1335 licenseList, FS1320–FS1328 localization) |
 | FS14xx | `output` |
 | FS15xx | `signing` (FS1501 no certificate, FS1504 provider, FS1505–FS1509 `trustedSigning`, FS1510–FS1516 `command`, FS1518 thumbprint, FS1519 provider needs Windows) |
 | FS16xx | requirements, options, actions, cleanup, variants filters (FS1640–FS1642: a referenced file is not in the package; FS1670–FS1683 VC++, custom prerequisites, `auto`, download signer; FS1684–FS1685 `install.legacyMsi`) |
@@ -305,6 +305,9 @@ committed. Apps & features "Modify" runs `uninstall.exe /modify` (Change page + 
 ## 10. Languages
 
 - The installer follows the Windows display language; `/lang <tag>` overrides; `ui.defaultLanguage` pins one.
+- `ui.languages: ["en-US", "ru-RU"]` limits the offered languages: the automatic choice picks only from the list (the
+  first entry when nothing matches) and the first page gets a language picker (`ui.languagePicker: false` hides it).
+  `uninstall.exe` and `/modify` open in the language the user installed in.
 - Built in: en-US, zh-CN, zh-TW, ja-JP, ko-KR, de-DE, fr-FR, es-ES, pt-BR, ru-RU, it-IT. A regional tag uses the
   table of its language: zh-HK, zh-MO, zh-Hant -> zh-TW, other zh -> zh-CN, de-AT/de-CH -> de-DE, fr-CA -> fr-FR,
   es-* -> es-ES, pt-PT -> pt-BR. A package's own `strings` for exactly the user's tag win over a built-in table.

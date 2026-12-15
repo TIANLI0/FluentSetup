@@ -384,7 +384,15 @@ found (`MddBootstrapInitialize2` returned `ERROR_NO_MATCH`), `0x23` runtime init
   candidate tag is matched as: package strings (`ui.strings.<tag>`) for exactly that tag, else a built-in table
   (`BuiltInLanguage`: exact tag, then a script or region subtag, e.g. `zh-Hant`/`zh-HK`/`zh-MO` -> `zh-TW`, then the
   first table of the primary language, e.g. `de-AT` -> `de-DE`, `pt-PT` -> `pt-BR`, `zh-SG` -> `zh-CN`), else package
-  strings for the same primary language; a candidate that matches nothing falls through.
+  strings for the same primary language; a candidate that matches nothing falls through. With `ui.languages` set,
+  `defaultLanguage` and the Windows languages only count when they resolve to a listed language (`/lang` is not
+  limited), and the fallback is the first listed language instead of `en-US`.
+* **Picker and the install language:** with more than one entry in `ui.languages` the first page of an install offers
+  the list (`hello.ui.languages`); the front end sends `setLanguage`, `Controller::SetLanguage` calls
+  `Strings::SetLanguage` and answers with a fresh `hello` (see `shared/protocols/ui-protocol.md`). The language of the
+  session goes to the worker with `/lang` and into `InstallOptions::language`; the engine stores it as `uiLanguage` in
+  `uninstall.json` and as the ARP value `FluentSetupLanguage`. `uninstall.exe`, `/modify` and `/repair` read the ARP
+  value before `Strings::Load` (`/lang` still wins), so they open in the language of the install.
 * **Tables:** `shared/localization/<tag>.json` for en-US, zh-CN, zh-TW, ja-JP, ko-KR, de-DE, fr-FR, es-ES, pt-BR,
   ru-RU and it-IT are embedded into the stub as `RCDATA` resources (`IDR_STRINGS_*` in `resource.h`, listed in
   `localization.rc2`, which `stub.rc` and the native tests include; `kLanguages` in `localization.cpp`). English is

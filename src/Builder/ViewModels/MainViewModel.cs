@@ -101,6 +101,7 @@ public sealed partial class FieldErrors : ObservableObject
     public string OutputVariants => Get("output.variants");
     public string UiLicenses => Under("ui.licenseMode", "ui.licenses");
     public string UiLicenseStyle => Get("ui.licenseStyle");
+    public string UiLanguages => Under("ui.languages");
     public string UiLocalization => Under("ui.localization");
     public string UiStrings => Under("ui.strings");
 }

@@ -82,7 +82,7 @@ Run `fsetup import path/to/setup.iss` or `fsetup import path/to/installer.nsi` t
 <details>
 <summary><strong>Build and test FluentSetup from source</strong></summary>
 
-On Windows, install the .NET 10 SDK and Visual Studio 2022 or newer with the **Desktop development with C++** workload. Run these commands from the repository root.
+On Windows, install the .NET 10 SDK and Visual Studio 2022 or newer with the **Desktop development with C++** workload. The WinUI front end (`src/Setup.WinUI`) also needs the **C++ Universal Windows Platform tools** component (without it the build stops with MSB8036); `.\scripts\build.ps1 -Skip WinUI` builds everything else. Run these commands from the repository root.
 
 ```powershell
 .\scripts\build.ps1

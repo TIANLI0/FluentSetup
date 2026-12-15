@@ -2,14 +2,16 @@
 <!--
   Installer window, laid out like the Windows App Installer / Android-app (APK) install dialog:
   one Mica surface, a question as the title, publisher/version lines, the app icon large at the top right,
-  "Launch when ready" at the bottom left and progress shown inline in the bottom bar.
+  "Launch when ready" at the bottom left of the first page and progress shown inline in the bottom bar.
 -->
 <Window
     x:Class="FluentSetupUI.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <Grid x:Name="RootGrid">
+    <!-- Tab cycles inside the window: after the last control it goes back to the first, not out of the XAML content
+         (where nothing shows focus and one more Tab is needed). -->
+    <Grid x:Name="RootGrid" TabFocusNavigation="Cycle">
         <Grid.Resources>
             <Style x:Key="QuestionStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
                 <Setter Property="TextWrapping" Value="Wrap" />
@@ -40,6 +42,42 @@
             <Style x:Key="FooterAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
                 <Setter Property="MinWidth" Value="{StaticResource FooterButtonMinWidth}" />
             </Style>
+            <!-- A row of the license list: a full-width button without chrome that fills subtly on hover and press. -->
+            <Style x:Key="LicenseRowStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="12,10" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Top" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <ContentPresenter x:Name="ContentPresenter" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                              CornerRadius="{TemplateBinding CornerRadius}" Content="{TemplateBinding Content}"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="ContentPresenter.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="ContentPresenter.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </ContentPresenter>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </Grid.Resources>
 
         <Grid.RowDefinitions>
@@ -48,7 +86,9 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TitleBar x:Name="AppTitleBar" IsBackButtonVisible="False" IsPaneToggleButtonVisible="False">
+        <!-- Not a tab stop: it has nothing to press (no back or pane button) and no focus visual, so Tab after the last
+             footer button would seem to land nowhere. -->
+        <TitleBar x:Name="AppTitleBar" IsBackButtonVisible="False" IsPaneToggleButtonVisible="False" IsTabStop="False">
             <TitleBar.IconSource>
                 <ImageIconSource x:Name="TitleBarIcon" />
             </TitleBar.IconSource>
@@ -114,6 +154,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <TextBlock x:Name="PublisherLabel" Style="{StaticResource DetailLabelStyle}" />
                             <TextBlock x:Name="PublisherLine" Grid.Column="1" Style="{StaticResource InfoLineStyle}" />
@@ -133,6 +174,12 @@
                             </Grid>
                             <TextBlock x:Name="SizeLabel" Grid.Row="3" Style="{StaticResource DetailLabelStyle}" />
                             <TextBlock x:Name="SizeLine" Grid.Row="3" Grid.Column="1" Style="{StaticResource InfoLineStyle}" />
+                            <!-- Language picker (ui.languages): first page of an install only. The label is translated like the
+                                 others; the box is as wide as the longest language name. -->
+                            <TextBlock x:Name="LanguageLabel" Grid.Row="4" Style="{StaticResource DetailLabelStyle}" VerticalAlignment="Center"
+                                       Visibility="Collapsed" />
+                            <ComboBox x:Name="LanguageCombo" Grid.Row="4" Grid.Column="1" Margin="0,0,0,8"
+                                      HorizontalAlignment="Left" Visibility="Collapsed" SelectionChanged="OnLanguageChanged" />
                         </Grid>
                             </StackPanel>
                         </Grid>
@@ -167,8 +214,9 @@
                                 <Button x:Name="UpdateButton" Click="OnUpdateClick" />
                             </InfoBar.ActionButton>
                         </InfoBar>
-                        <!-- ui.licenseStyle "inline": installing accepts the license, which this line links to (no license page). -->
-                        <TextBlock x:Name="LicenseInlineText" Style="{StaticResource SecondaryTextStyle}" Margin="0,16,0,0" Visibility="Collapsed" />
+                        <!-- ui.licenseStyle "inline": installing accepts the license, which this line links to (no license page).
+                             Body text like the rest of the page, not a caption: it is a condition of the install. -->
+                        <TextBlock x:Name="LicenseInlineText" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" Margin="0,16,0,0" Visibility="Collapsed" />
                         <InfoBar x:Name="WelcomeInfo" IsClosable="False" IsOpen="False" Margin="0,12,0,0" />
                         <InfoBar x:Name="RunningInfo" Severity="Warning" IsClosable="False" IsOpen="False" Margin="0,12,0,0" />
                         <InfoBar x:Name="WelcomeDirError" Severity="Error" IsClosable="False" IsOpen="False" Margin="0,12,0,0" />
@@ -195,7 +243,14 @@
         </ScrollViewer>
 
         <!-- License: outside the scroller so the text can use all of the available height. -->
-        <Grid x:Name="LicensePage" Grid.Row="1" Padding="32,8,32,4" RowSpacing="12" Visibility="Collapsed">
+        <Grid x:Name="LicensePage" Grid.Row="1" Padding="32,8,32,4" RowSpacing="12" Visibility="Collapsed"
+              KeyboardAcceleratorPlacementMode="Hidden">
+            <!-- Inline style: Esc goes back one level, text -> list -> first page (Cancel is hidden there, see UpdateFooter).
+                 Step style: Esc on a row's text goes back to the list; on the step itself it is Cancel, as on every page.
+                 The placement is hidden: else every row and the text show an "Esc" tooltip, since the key belongs to the page. -->
+            <Grid.KeyboardAccelerators>
+                <KeyboardAccelerator Key="Escape" Invoked="OnLicenseEscape" />
+            </Grid.KeyboardAccelerators>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -204,17 +259,26 @@
             </Grid.RowDefinitions>
             <TextBlock x:Name="LicenseHeading" Style="{StaticResource PageHeadingStyle}" AutomationProperties.HeadingLevel="Level1" />
             <TextBlock x:Name="LicenseSubtitle" Grid.Row="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
+            <!-- ui.licenseList: groups of rows, built in BuildLicenseList; a row opens its text in LicenseText. -->
+            <ScrollViewer x:Name="LicenseListScroller" Grid.Row="2" Padding="0,0,12,0" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                <StackPanel x:Name="LicenseListPanel" XYFocusKeyboardNavigation="Enabled" />
+            </ScrollViewer>
             <TextBox x:Name="LicenseText" Grid.Row="2" MinHeight="120" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                      ScrollViewer.VerticalScrollBarVisibility="Auto" />
             <CheckBox x:Name="LicenseAccept" Grid.Row="3" Checked="OnLicenseChanged" Unchecked="OnLicenseChanged" />
         </Grid>
 
-        <!-- Bottom bar: "launch when ready" or live progress on the left, actions on the right. -->
+        <!-- Bottom bar: "launch when ready" (first page only), live progress or the way back on the left, actions on the right. -->
         <Grid Grid.Row="2" Padding="32,12,32,24" ColumnSpacing="24">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <!-- Every back action (Settings, license, "Back to setup", "Back to list") is this one ordinary button at the left;
+                 SecondaryButton at the right is for other actions (Repair). -->
+            <Button x:Name="BackButton" Style="{StaticResource FooterButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Click="OnBackClick" Visibility="Collapsed" />
             <CheckBox x:Name="LaunchCheck" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" Spacing="4" Margin="-12,0,0,0" VerticalAlignment="Center">
                 <HyperlinkButton x:Name="OpenFolderLink" Click="OnOpenFolderClick" Visibility="Collapsed" />
