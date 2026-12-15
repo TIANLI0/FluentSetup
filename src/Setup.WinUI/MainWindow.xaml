@@ -239,8 +239,10 @@
         </ScrollViewer>
 
         <!-- License: outside the scroller so the text can use all of the available height. -->
-        <Grid x:Name="LicensePage" Grid.Row="1" Padding="32,8,32,4" RowSpacing="12" Visibility="Collapsed">
-            <!-- Inline style: Esc goes back one level, text -> list -> first page (Cancel is hidden there, see UpdateFooter). -->
+        <Grid x:Name="LicensePage" Grid.Row="1" Padding="32,8,32,4" RowSpacing="12" Visibility="Collapsed"
+              KeyboardAcceleratorPlacementMode="Hidden">
+            <!-- Inline style: Esc goes back one level, text -> list -> first page (Cancel is hidden there, see UpdateFooter).
+                 The placement is hidden: else every row and the text show an "Esc" tooltip, since the key belongs to the page. -->
             <Grid.KeyboardAccelerators>
                 <KeyboardAccelerator Key="Escape" Invoked="OnLicenseEscape" />
             </Grid.KeyboardAccelerators>
