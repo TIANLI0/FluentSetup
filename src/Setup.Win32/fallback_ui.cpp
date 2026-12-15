@@ -46,10 +46,6 @@ constexpr int kInputWidth = 440;      // DIP, width of an input field
 constexpr CLSID kClsidWicImagingFactory = {0xcacaf262, 0x9370, 0x4615, {0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a}};
 constexpr GUID kWicPixelFormat32bppPBGRA = {0x6fddc324, 0x4e03, 0x4bfe, {0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x10}};
 
-// The picker's label is the same in every language on purpose (and in the WinUI front end): the row can be found
-// whatever language the installer opened in. "Language / Язык", escaped so the source encoding does not matter.
-const wchar_t kLanguageLabel[] = L"Language / \x042F\x0437\x044B\x043A";
-
 enum Id : int {
     kStatus = 100, kTitle, kSignature, kDescription, kLblPublisher, kPublisher, kLblVersion, kVersion, kLblLocation, kLocation, kChange,
     kLblSize, kSize, kInfo, kDirError, kRepairNote, kUpdateInfo, kUpdateButton,
@@ -128,7 +124,10 @@ private:
     int Px(int dip) const { return MulDiv(dip, static_cast<int>(dpi_), 96); }
     HWND Ctl(int id) const { return ::GetDlgItem(hwnd_, id); }
     HWND Make(const wchar_t* cls, int id, DWORD style, DWORD exStyle = 0);
-    void SetText(int id, const std::wstring& t) { ::SetWindowTextW(Ctl(id), t.c_str()); }
+    // Unchanged text is left alone: no repaint, so a language switch only redraws what actually changed.
+    void SetText(int id, const std::wstring& t) {
+        if (GetText(id) != t) ::SetWindowTextW(Ctl(id), t.c_str());
+    }
     std::wstring GetText(int id) const;
     void Show(int id, bool visible) { ::ShowWindow(Ctl(id), visible ? SW_SHOWNA : SW_HIDE); }
     bool Visible(int id) const { return (::GetWindowLongW(Ctl(id), GWL_STYLE) & WS_VISIBLE) != 0; }
@@ -146,10 +145,13 @@ private:
         return IsInstall() && !c_.Started() && ui["languagePicker"].asBool() && ui["languages"].array().size() > 1;
     }
     void FillLanguages();
+    int LanguageBoxWidth() const;
     void OnLanguageChosen();
     void ApplyFonts();
     void ApplyTheme();
     void ApplyHello();
+    void ApplyHelloTexts();
+    void ApplyInputTexts();
     void UpdateInfoLines();
     void UpdateNotice();
     void LoadBanner();
@@ -168,7 +170,8 @@ private:
     bool InputsValid() const { return std::all_of(inputOk_.begin(), inputOk_.end(), [](bool ok) { return ok; }); }
     void OnVariantChanged(size_t index);
     size_t VariantCount() const { return hello_["variants"].array().size(); }
-    void ShowPage(Page p);
+    // keepFocus: the focus stays where it is (a language switch on the first page).
+    void ShowPage(Page p, bool keepFocus = false);
     void Layout();
     void UpdateFooter();
     void Paint(HDC dc);
@@ -438,7 +441,7 @@ void Window::Create() {
 
 // Every string that does not depend on the page; run again when the language picker switches the language.
 void Window::ApplyStaticText() {
-    SetText(kLblLanguage, kLanguageLabel);
+    SetText(kLblLanguage, S("label.language"));
     SetText(kOScopeLabel, S("options.scope"));
     SetText(kOScopeUser, S("options.scope.userShort"));
     SetText(kOScopeMachine, S("options.scope.machineShort"));
@@ -524,8 +527,9 @@ void Window::ApplyTheme() {
     ::InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
-void Window::ApplyHello() {
-    const Value& opts = hello_["options"];
+// The texts of the first page that come from the hello (and so from the language). Texts only: no check state, no
+// selection, no creation of controls, so a language switch can run it on the live window.
+void Window::ApplyHelloTexts() {
     const Value& existing = hello_["existing"];
     const std::wstring name = AppName();
     std::wstring description = hello_["ui"]["welcomeText"].asWide();
@@ -571,7 +575,26 @@ void Window::ApplyHello() {
         else if (relation == "same") info = F("welcome.reinstall", {oldV});
         else if (relation == "downgrade") info = F(existing["blocked"].asBool() ? "welcome.downgradeBlocked" : "welcome.downgrade", {oldV, newV});
     }
-    SetText(kInfo, info);
+    baseInfo_ = info;
+    const auto& choices = hello_["options"]["choices"].array();
+    for (size_t i = 0; i < choices.size(); ++i) SetText(kChoiceBase + static_cast<int>(i), choices[i]["label"].asWide());
+    {
+        std::wstring paths = hello_["userData"]["paths"].asWide();
+        for (size_t p = 0; (p = paths.find(L'\n', p)) != std::wstring::npos; p += 2) paths.replace(p, 1, L"\r\n");
+        SetText(kUserDataPaths, paths);
+    }
+    std::wstring license = hello_["ui"]["licenseText"].asWide(), crlf;
+    for (size_t i = 0; i < license.size(); ++i) {
+        if (license[i] == L'\n' && (i == 0 || license[i - 1] != L'\r')) crlf.push_back(L'\r');
+        crlf.push_back(license[i]);
+    }
+    SetText(kLText, crlf);
+}
+
+void Window::ApplyHello() {
+    const Value& opts = hello_["options"];
+    ApplyHelloTexts();
+    SetText(kInfo, baseInfo_);
 
     installDir_ = opts["installDir"].asWide();
     scope_ = opts["scope"].asWide();
@@ -585,17 +608,10 @@ void Window::ApplyHello() {
     Button_SetCheck(Ctl(kLaunch), opts["launchAfter"]["value"].asBool() ? BST_CHECKED : BST_UNCHECKED);
     const auto& choices = opts["choices"].array();
     for (size_t i = 0; i < choices.size(); ++i) {
-        SetText(kChoiceBase + static_cast<int>(i), choices[i]["label"].asWide());
         Button_SetCheck(Ctl(kChoiceBase + static_cast<int>(i)), choices[i]["value"].asBool() ? BST_CHECKED : BST_UNCHECKED);
         ::EnableWindow(Ctl(kChoiceBase + static_cast<int>(i)), !choices[i]["required"].asBool());  // required: locked on
     }
-    baseInfo_ = info;
     Button_SetCheck(Ctl(kRemoveData), hello_["userData"]["value"].asBool() ? BST_CHECKED : BST_UNCHECKED);
-    {
-        std::wstring paths = hello_["userData"]["paths"].asWide();
-        for (size_t p = 0; (p = paths.find(L'\n', p)) != std::wstring::npos; p += 2) paths.replace(p, 1, L"\r\n");
-        SetText(kUserDataPaths, paths);
-    }
     variant_ = hello_["variant"].asString();
     for (size_t i = 0; i < VariantCount(); ++i) {
         const bool on = hello_["variants"].array()[i]["id"].asString() == variant_;
@@ -620,12 +636,6 @@ void Window::ApplyHello() {
         inputOk_[i] = input["ok"].asBool(true);
     }
     applyingHello_ = false;
-    std::wstring license = hello_["ui"]["licenseText"].asWide(), crlf;
-    for (size_t i = 0; i < license.size(); ++i) {
-        if (license[i] == L'\n' && (i == 0 || license[i - 1] != L'\r')) crlf.push_back(L'\r');
-        crlf.push_back(license[i]);
-    }
-    SetText(kLText, crlf);
     UpdateInfoLines();
 }
 
@@ -697,7 +707,7 @@ int Window::LinkHeight(int id, int width) const {
     return std::max(h, static_cast<int>(ideal.cy));
 }
 
-void Window::ShowPage(Page p) {
+void Window::ShowPage(Page p, bool keepFocus) {
     page_ = p;
     const Value& o = hello_["options"];
     const bool summary = p == Page::Welcome || p == Page::Progress || p == Page::Result;
@@ -757,6 +767,7 @@ void Window::ShowPage(Page p) {
 
     UpdateFooter();
     ::InvalidateRect(hwnd_, nullptr, TRUE);
+    if (keepFocus) return;
     if (inputs && !Inputs().empty()) ::SetFocus(InputCtl(0, kInputControl));
     else ::SetFocus(Visible(IDOK) && ::IsWindowEnabled(Ctl(IDOK)) ? Ctl(IDOK) : Ctl(IDCANCEL));
 }
@@ -888,7 +899,7 @@ void Window::Layout() {
                 const int boxH = static_cast<int>(::SendMessageW(Ctl(kLanguage), CB_GETITEMHEIGHT, static_cast<WPARAM>(-1), 0)) + Px(8);
                 const int lh = TextHeight(kLblLanguage, labelW + Px(4));
                 place(kLblLanguage, left, y + (boxH - lh) / 2, labelW + Px(4), lh);
-                place(kLanguage, valueX, y, std::min(Px(240), textRight - valueX), Px(240));
+                place(kLanguage, valueX, y, std::min(LanguageBoxWidth(), textRight - valueX), Px(240));
                 y += boxH + Px(8);
             }
             // Install options, inline (no separate page).
@@ -1379,8 +1390,57 @@ void Window::FillLanguages() {
     ::SendMessageW(combo, CB_SETCURSEL, static_cast<WPARAM>(selected), 0);
 }
 
-// The user chose a language: the controller switches the session (strings, package labels, license) and a new hello
-// redraws the window. What the user has set so far (folder, scope, options, variant, settings) is kept.
+// The closed box is as wide as the longest language name, the drop-down arrow and some padding, at the current DPI.
+int Window::LanguageBoxWidth() const {
+    HWND combo = Ctl(kLanguage);
+    HDC dc = ::GetDC(combo);
+    HGDIOBJ old = ::SelectObject(dc, reinterpret_cast<HFONT>(::SendMessageW(combo, WM_GETFONT, 0, 0)));
+    int widest = 0;
+    for (const auto& language : hello_["ui"]["languages"].array()) {
+        const std::wstring name = language["name"].asWide();
+        SIZE sz{};
+        ::GetTextExtentPoint32W(dc, name.c_str(), static_cast<int>(name.size()), &sz);
+        widest = std::max(widest, static_cast<int>(sz.cx));
+    }
+    ::SelectObject(dc, old);
+    ::ReleaseDC(combo, dc);
+    return widest + ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_) + Px(20);
+}
+
+// The texts of the Settings page in the current language: labels, descriptions, the names in the lists of choice
+// fields. The controls, their values and their selection stay.
+void Window::ApplyInputTexts() {
+    for (size_t i = 0; i < Inputs().size(); ++i) {
+        const Value& input = Inputs()[i];
+        ::SetWindowTextW(InputCtl(i, kInputLabel), input["label"].asWide().c_str());
+        ::SetWindowTextW(InputCtl(i, kInputDescription), input["description"].asWide().c_str());
+        if (input["type"].asString() == "choice") {
+            HWND list = InputCtl(i, kInputControl);
+            const LRESULT selected = ::SendMessageW(list, CB_GETCURSEL, 0, 0);
+            const auto& choices = input["choices"].array();
+            if (static_cast<size_t>(::SendMessageW(list, CB_GETCOUNT, 0, 0)) != choices.size()) {
+                ::SendMessageW(list, CB_RESETCONTENT, 0, 0);
+                for (const auto& choice : choices) {
+                    const std::wstring text = choice["label"].asWide();
+                    ::SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+                }
+            } else {
+                for (size_t k = 0; k < choices.size(); ++k) {
+                    const std::wstring text = choices[k]["label"].asWide();
+                    ::SendMessageW(list, CB_DELETESTRING, k, 0);
+                    ::SendMessageW(list, CB_INSERTSTRING, k, reinterpret_cast<LPARAM>(text.c_str()));
+                }
+            }
+            ::SendMessageW(list, CB_SETCURSEL, static_cast<WPARAM>(selected), 0);
+        }
+    }
+}
+
+// The user chose a language: the controller switches the session (strings, package labels, license) and the window
+// takes the new texts. Only texts change: no control is created or destroyed and no value, check state or selection is
+// touched, so what the user has set (folder, scope, options, variant, settings) stays as it is. A control that keeps its
+// text and place is not repainted (SetText skips equal text; the window clips its children), so the check boxes of the
+// package do not blink; the moved and reworded ones are laid out in one pass (Layout).
 void Window::OnLanguageChosen() {
     if (!LanguagePickerOn() || page_ != Page::Welcome) return;
     HWND combo = Ctl(kLanguage);
@@ -1394,84 +1454,21 @@ void Window::OnLanguageChosen() {
         return;
     }
 
-    // What the user has set so far; the new hello only brings the defaults, in the new language.
-    const std::wstring scope = scope_, dir = installDir_;
-    const std::string variant = variant_;
-    const bool pathOk = pathOk_;
-    const uint64_t required = requiredBytes_, freeBytes = freeBytes_;
-    const bool desktop = Checked(kODesktop), startMenu = Checked(kOStartMenu), launch = Checked(kLaunch);
-    std::vector<std::pair<std::string, bool>> choices;
-    const auto& defined = hello_["options"]["choices"].array();
-    for (size_t i = 0; i < defined.size(); ++i) choices.emplace_back(defined[i]["id"].asString(), Checked(kChoiceBase + static_cast<int>(i)));
-    std::vector<std::wstring> inputValues;
-    for (size_t i = 0; i < Inputs().size(); ++i) inputValues.push_back(InputValue(i));
-    const std::vector<bool> touched = inputTouched_;
-
     hello_ = c_.Hello(L"");
     ::SetWindowTextW(hwnd_, WindowTitle().c_str());
     ApplyStaticText();
-    Button_SetCheck(Ctl(kLAccept), BST_UNCHECKED);  // the license text changed: an acceptance of the old one does not carry over
-
-    // Settings page: labels, descriptions and the lists of choice fields are in the new language.
-    for (size_t i = 0; i < Inputs().size(); ++i) {
-        const Value& input = Inputs()[i];
-        ::SetWindowTextW(InputCtl(i, kInputLabel), input["label"].asWide().c_str());
-        ::SetWindowTextW(InputCtl(i, kInputDescription), input["description"].asWide().c_str());
-        if (input["type"].asString() == "choice") {
-            HWND list = InputCtl(i, kInputControl);
-            ::SendMessageW(list, CB_RESETCONTENT, 0, 0);
-            for (const auto& choice : input["choices"].array()) {
-                const std::wstring text = choice["label"].asWide();
-                ::SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
-            }
-        }
-    }
-    ApplyHello();
-
-    scope_ = scope;
-    Button_SetCheck(Ctl(kOScopeMachine), scope == L"machine" ? BST_CHECKED : BST_UNCHECKED);
-    Button_SetCheck(Ctl(kOScopeUser), scope == L"machine" ? BST_UNCHECKED : BST_CHECKED);
-    installDir_ = dir;
-    pathOk_ = pathOk;
-    freeBytes_ = freeBytes;
-    Button_SetCheck(Ctl(kODesktop), desktop ? BST_CHECKED : BST_UNCHECKED);
-    Button_SetCheck(Ctl(kOStartMenu), startMenu ? BST_CHECKED : BST_UNCHECKED);
-    Button_SetCheck(Ctl(kLaunch), launch ? BST_CHECKED : BST_UNCHECKED);
-    const auto& fresh = hello_["options"]["choices"].array();
-    for (size_t i = 0; i < fresh.size(); ++i) {
-        if (fresh[i]["required"].asBool()) continue;
-        for (const auto& [id, value] : choices) {
-            if (id == fresh[i]["id"].asString()) Button_SetCheck(Ctl(kChoiceBase + static_cast<int>(i)), value ? BST_CHECKED : BST_UNCHECKED);
-        }
-    }
-    variant_ = variant;
-    for (size_t i = 0; i < VariantCount(); ++i) {
-        Button_SetCheck(Ctl(kVariantBase + static_cast<int>(i)), hello_["variants"].array()[i]["id"].asString() == variant ? BST_CHECKED : BST_UNCHECKED);
-    }
-    requiredBytes_ = required;
+    ApplyHelloTexts();
+    ApplyInputTexts();
+    if (Checked(kLAccept)) Button_SetCheck(Ctl(kLAccept), BST_UNCHECKED);  // the license text changed: an acceptance of the old one does not carry over
     applyingHello_ = true;
-    for (size_t i = 0; i < Inputs().size() && i < inputValues.size(); ++i) {
-        if (Inputs()[i]["type"].asString() == "choice") {
-            const auto& list = Inputs()[i]["choices"].array();
-            for (size_t k = 0; k < list.size(); ++k) {
-                if (list[k]["value"].asWide() == inputValues[i]) ::SendMessageW(InputCtl(i, kInputControl), CB_SETCURSEL, k, 0);
-            }
-        } else {
-            ::SetWindowTextW(InputCtl(i, kInputControl), inputValues[i].c_str());
-        }
-        inputTouched_[i] = i < touched.size() && touched[i];
-        OnInputChanged(i, false);  // re-checks the value, which also re-words its error message
-    }
+    for (size_t i = 0; i < Inputs().size(); ++i) OnInputChanged(i, false);  // re-checks the value, which also re-words its error message
     applyingHello_ = false;
     UpdateNotice();
     UpdateInfoLines();
     if (!pathOk_) CheckPath(installDir_);  // the folder's error text was in the old language
     if (panel_) LayoutPanel();
-    ShowPage(Page::Welcome);
-    ::SetFocus(combo);  // the user is still on the picker
-    ::InvalidateRect(hwnd_, nullptr, TRUE);
+    ShowPage(Page::Welcome, true);  // the focus stays on the language list
 }
-
 void Window::Browse() {
     IFileOpenDialog* dialog = nullptr;
     if (FAILED(::CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return;
