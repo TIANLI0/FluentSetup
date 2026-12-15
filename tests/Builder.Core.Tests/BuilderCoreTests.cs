@@ -230,6 +230,26 @@ public class ValidatorTests
         }
     }
 
+    /// <summary>The language picker's label is an ordinary string: present and translated in every table.</summary>
+    [Fact]
+    public void LanguagePickerLabelIsTranslatedEverywhere()
+    {
+        static string Label(string lang)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(new RuntimeAssets().LocalizationFile(lang)));
+            return doc.RootElement.GetProperty("label.language").GetString() ?? "";
+        }
+        Assert.Equal("Language", Label("en-US"));
+        Assert.Equal("Язык", Label("ru-RU"));
+        foreach (var lang in Localization.SupportedLanguages.Where(l => l != "en-US"))
+        {
+            var text = Label(lang);
+            Assert.False(string.IsNullOrWhiteSpace(text), lang);
+            Assert.NotEqual("Language", text);
+            Assert.DoesNotContain("/", text);
+        }
+    }
+
     [Fact]
     public void UserScopeCannotTargetProgramFiles()
     {

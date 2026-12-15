@@ -21,6 +21,7 @@
   "label.version": "Versión",
   "label.location": "Ubicación",
   "label.size": "Tamaño",
+  "label.language": "Idioma",
   "version.upgrade": "{1} (actual: {0})",
   "version.same": "{0} (ya instalada)",
   "version.downgrade": "{1} (instalada: {0})",

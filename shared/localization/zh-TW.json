@@ -21,6 +21,7 @@
   "label.version": "版本",
   "label.location": "安裝位置",
   "label.size": "大小",
+  "label.language": "語言",
   "version.upgrade": "{1}（目前為 {0}）",
   "version.same": "{0}（已安裝）",
   "version.downgrade": "{1}（已安裝 {0}）",

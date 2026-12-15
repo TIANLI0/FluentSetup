@@ -21,6 +21,7 @@
   "label.version": "Версия",
   "label.location": "Папка",
   "label.size": "Размер",
+  "label.language": "Язык",
   "version.upgrade": "{1} (сейчас {0})",
   "version.same": "{0} (уже установлена)",
   "version.downgrade": "{1} (установлена {0})",

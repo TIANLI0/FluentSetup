@@ -21,6 +21,7 @@
   "label.version": "バージョン",
   "label.location": "インストール先",
   "label.size": "必要な領域",
+  "label.language": "言語",
   "version.upgrade": "{1} (現在: {0})",
   "version.same": "{0} (インストール済み)",
   "version.downgrade": "{1} (インストール済み: {0})",

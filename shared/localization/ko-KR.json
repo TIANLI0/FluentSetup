@@ -21,6 +21,7 @@
   "label.version": "버전",
   "label.location": "설치 위치",
   "label.size": "필요한 공간",
+  "label.language": "언어",
   "version.upgrade": "{1}(현재 {0})",
   "version.same": "{0}(이미 설치됨)",
   "version.downgrade": "{1}(설치됨: {0})",
