@@ -9,7 +9,9 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <Grid x:Name="RootGrid">
+    <!-- Tab cycles inside the window: after the last control it goes back to the first, not out of the XAML content
+         (where nothing shows focus and one more Tab is needed). -->
+    <Grid x:Name="RootGrid" TabFocusNavigation="Cycle">
         <Grid.Resources>
             <Style x:Key="QuestionStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
                 <Setter Property="TextWrapping" Value="Wrap" />
@@ -84,7 +86,9 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TitleBar x:Name="AppTitleBar" IsBackButtonVisible="False" IsPaneToggleButtonVisible="False">
+        <!-- Not a tab stop: it has nothing to press (no back or pane button) and no focus visual, so Tab after the last
+             footer button would seem to land nowhere. -->
+        <TitleBar x:Name="AppTitleBar" IsBackButtonVisible="False" IsPaneToggleButtonVisible="False" IsTabStop="False">
             <TitleBar.IconSource>
                 <ImageIconSource x:Name="TitleBarIcon" />
             </TitleBar.IconSource>
