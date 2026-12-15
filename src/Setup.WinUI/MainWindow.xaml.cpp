@@ -37,9 +37,24 @@ constexpr int kWindowHeight = 540;  // DIP
 
 const Value& Hello() { return fsui::UiChannel::Get().hello(); }
 
-// The picker's label is the same in every language on purpose (and in the Win32 front end): the row can be found
-// whatever language the installer opened in. "Language / Язык", escaped so the source encoding does not matter.
-const wchar_t kLanguageLabel[] = L"Language / \x042F\x0437\x044B\x043A";
+// What a hello needs controls for: the choices, variants and inputs (ids, types, lists of choices). Two languages of
+// one package give the same shape, so a language switch can change the texts of the controls in place.
+std::string ControlShape(const Value& hello) {
+    std::string shape;
+    for (const auto& c : hello["options"]["choices"].array()) shape += "c:" + c["id"].asString() + (c["required"].asBool() ? "!;" : ";");
+    for (const auto& v : hello["variants"].array()) shape += "v:" + v["id"].asString() + ";";
+    for (const auto& i : hello["inputs"].array()) {
+        shape += "i:" + i["id"].asString() + "/" + i["type"].asString() + (i["description"].asString().empty() ? "" : "/d") + "[";
+        for (const auto& choice : i["choices"].array()) shape += choice["value"].asString() + ",";
+        shape += "];";
+    }
+    for (const auto& l : hello["links"].array()) shape += "l:" + l["url"].asString() + "|" + l["icon"].asString() + ";";
+    return shape;
+}
+
+std::wstring VariantCaption(const Value& variant) {
+    return variant["label"].asWide() + L" (" + fsetup::FormatBytes(variant["requiredBytes"].asUint()) + L")";
+}
 
 void SetVisible(UIElement const& e, bool visible) { e.Visibility(visible ? Visibility::Visible : Visibility::Collapsed); }
 
@@ -260,8 +275,8 @@ void MainWindow::ApplyStaticText() {
     VersionLabel().Text(Str("label.version"));
     LocationLabelDetail().Text(Str("label.location"));
     SizeLabel().Text(Str("label.size"));
-    LanguageLabel().Text(kLanguageLabel);
-    Automation::AutomationProperties::SetName(LanguageCombo(), kLanguageLabel);
+    LanguageLabel().Text(Str("label.language"));
+    Automation::AutomationProperties::SetName(LanguageCombo(), Str("label.language"));
     ChangeLink().Content(box_value(Str("button.change")));
     Automation::AutomationProperties::SetName(ChangeLink(), Str("options.browseTitle"));
     ViewLogLink().Content(box_value(Str("result.viewLog")));
@@ -279,9 +294,10 @@ void MainWindow::ApplyStaticText() {
     UpdateButton().Content(winrt::box_value(Str("modify.updateButton")));
 }
 
-void MainWindow::ApplyHello() {
+// The texts at the top of the first page: window title, description, verified publisher, notice about an existing
+// install. Texts only: a language switch runs it again on the live controls.
+void MainWindow::ApplyHeaderTexts() {
     const Value& h = Hello();
-    const Value& opts = h["options"];
     const Value& existing = h["existing"];
     const std::wstring name = AppName();
 
@@ -321,6 +337,37 @@ void MainWindow::ApplyHello() {
         WelcomeInfo().Message(text);
         WelcomeInfo().IsOpen(true);
     }
+}
+
+// "By installing, you accept the {0}." with {0} as a link to the license page.
+void MainWindow::ApplyLicenseInline() {
+    namespace Docs = winrt::Microsoft::UI::Xaml::Documents;
+    const std::wstring sentence = Str("license.inline");
+    const size_t at = sentence.find(L"{0}");
+    const auto run = [](const std::wstring& text) {
+        Docs::Run r;
+        r.Text(text);
+        return r;
+    };
+    auto inlines = LicenseInlineText().Inlines();
+    inlines.Clear();
+    if (at != std::wstring::npos && at > 0) inlines.Append(run(sentence.substr(0, at)));
+    Docs::Hyperlink link;
+    link.Inlines().Append(run(Str("license.inlineLink")));
+    link.Click([this](auto&&, auto&&) {
+        licenseReturn_ = page_;
+        ShowPage(Page::License);
+    });
+    inlines.Append(link);
+    if (at != std::wstring::npos && at + 3 < sentence.size()) inlines.Append(run(sentence.substr(at + 3)));
+}
+
+// Builds the controls the hello needs and fills them. Runs once per window; a language switch only changes the texts of
+// these controls (RefreshLanguageTexts), unless the hello's controls differ.
+void MainWindow::ApplyHello() {
+    const Value& h = Hello();
+    const Value& opts = h["options"];
+    ApplyHeaderTexts();
 
     installDir_ = opts["installDir"].asWide();
     scope_ = opts["scope"].asWide();
@@ -358,7 +405,7 @@ void MainWindow::ApplyHello() {
     int selected = 0;
     for (size_t i = 0; i < variants.size(); ++i) {
         RadioButton radio;
-        radio.Content(box_value(variants[i]["label"].asWide() + L" (" + fsetup::FormatBytes(variants[i]["requiredBytes"].asUint()) + L")"));
+        radio.Content(box_value(VariantCaption(variants[i])));
         VariantRadios().Items().Append(radio);
         if (variants[i]["id"].asString() == variant_) selected = static_cast<int>(i);
     }
@@ -370,31 +417,73 @@ void MainWindow::ApplyHello() {
     RemoveDataCheck().IsChecked(h["userData"]["value"].asBool());
     UserDataPaths().Text(h["userData"]["paths"].asWide());
     LicenseText().Text(h["ui"]["licenseText"].asWide());
-    if (LicenseInline()) {
-        // "By installing, you accept the {0}." with {0} as a link to the license page.
-        namespace Docs = winrt::Microsoft::UI::Xaml::Documents;
-        const std::wstring sentence = Str("license.inline");
-        const size_t at = sentence.find(L"{0}");
-        const auto run = [](const std::wstring& text) {
-            Docs::Run r;
-            r.Text(text);
-            return r;
-        };
-        auto inlines = LicenseInlineText().Inlines();
-        if (at != std::wstring::npos && at > 0) inlines.Append(run(sentence.substr(0, at)));
-        Docs::Hyperlink link;
-        link.Inlines().Append(run(Str("license.inlineLink")));
-        link.Click([this](auto&&, auto&&) {
-            licenseReturn_ = page_;
-            ShowPage(Page::License);
-        });
-        inlines.Append(link);
-        if (at != std::wstring::npos && at + 3 < sentence.size()) inlines.Append(run(sentence.substr(at + 3)));
-    }
+    if (LicenseInline()) ApplyLicenseInline();
     BuildLinks();
     if (LanguagePickerOn() && LanguageCombo().Items().Size() == 0) FillLanguages();
     UpdateInfoLines();
     UpdateSpaceText();
+    controlShape_ = ControlShape(h);
+}
+
+// The language changed and the hello needs the same controls as before: give each control its text in the new language
+// and touch nothing else, so values, focus, selection and hover stay as they are and nothing is created or removed.
+void MainWindow::RefreshLanguageTexts() {
+    const Value& h = Hello();
+    ApplyStaticText();
+    ApplyHeaderTexts();
+
+    for (const auto& child : ChoicesPanel().Children()) {
+        auto box = child.try_as<CheckBox>();
+        if (!box) continue;
+        const std::string id = winrt::to_string(winrt::unbox_value<winrt::hstring>(box.Tag()));
+        for (const auto& choice : h["options"]["choices"].array()) {
+            if (choice["id"].asString() == id) box.Content(box_value(choice["label"].asWide()));
+        }
+    }
+    const auto& variants = h["variants"].array();
+    for (size_t i = 0; i < variants.size() && i < VariantRadios().Items().Size(); ++i) {
+        if (auto radio = VariantRadios().Items().GetAt(static_cast<uint32_t>(i)).try_as<RadioButton>()) {
+            radio.Content(box_value(VariantCaption(variants[i])));
+        }
+    }
+    UpdateNotice();
+
+    const auto& inputs = h["inputs"].array();
+    for (size_t i = 0; i < inputs.size() && i < inputs_.size(); ++i) {
+        InputField& field = inputs_[i];
+        const std::wstring label = inputs[i]["label"].asWide(), description = inputs[i]["description"].asWide();
+        if (field.combo) field.combo.Header(box_value(label));
+        if (field.password) field.password.Header(box_value(label));
+        if (field.text) field.text.Header(box_value(label));
+        Automation::AutomationProperties::SetName(field.control, label);
+        if (!description.empty()) Automation::AutomationProperties::SetHelpText(field.control, description);
+        if (field.description) field.description.Text(description);
+        if (field.combo) {
+            const auto& choices = inputs[i]["choices"].array();
+            for (size_t k = 0; k < choices.size() && k < field.combo.Items().Size(); ++k) {
+                if (auto item = field.combo.Items().GetAt(static_cast<uint32_t>(k)).try_as<ComboBoxItem>()) {
+                    item.Content(box_value(choices[k]["label"].asWide()));
+                }
+            }
+        }
+        if (field.touched && !fsui::UiChannel::Get().preview()) {
+            // The error text was in the old language: ask again, without marking the field as pending.
+            Value m;
+            m.set("t", "checkInput");
+            m.set("id", field.id);
+            m.set("value", InputValue(field));
+            fsui::UiChannel::Get().Send(m);
+        }
+    }
+
+    const std::wstring license = h["ui"]["licenseText"].asWide();
+    if (std::wstring(LicenseText().Text()) != license) {
+        LicenseText().Text(license);
+        LicenseAccept().IsChecked(false);  // the license text changed with the language: an acceptance of the old text does not carry over
+    }
+    if (LicenseInline()) ApplyLicenseInline();
+    RefreshLinkTexts();
+    UpdateInfoLines();
 }
 
 bool MainWindow::LanguagePickerOn() const {
@@ -474,7 +563,17 @@ void MainWindow::OnHelloChanged(Value hello) {
         }
     }
 
-    // ApplyHello appends to these, so they start empty.
+    if (ControlShape(Hello()) == controlShape_) {
+        // The usual case: the same options, variants, settings and links in another language. Nothing is created or
+        // removed, so the check boxes do not blink and the focus stays on the language list.
+        RefreshLanguageTexts();
+        if (!pathOk_) RequestPathCheck(installDir_);  // the error text was in the old language
+        ShowPage(page, true);
+        return;
+    }
+
+    // The package's controls differ between the languages (not expected): build them again. ApplyHello appends to
+    // these, so they start empty.
     ChoicesPanel().Children().Clear();
     VariantRadios().Items().Clear();
     InputsPanel().Children().Clear();
@@ -594,6 +693,20 @@ void MainWindow::BuildLinks() {
         text.Measure(Windows::Foundation::Size{1e6f, 1e6f});
         linkButtons_.push_back(button);
         linkWidths_.push_back(text.DesiredSize().Width + kLinkChrome);
+    }
+    linksWidth_ = -1;
+    LayoutLinks(LinksPanel().ActualWidth() > 0 ? LinksPanel().ActualWidth() : 10000);
+}
+
+void MainWindow::RefreshLinkTexts() {
+    const auto& links = Hello()["links"].array();
+    for (size_t i = 0; i < links.size() && i < linkButtons_.size(); ++i) {
+        const std::wstring label = links[i]["label"].asWide();
+        auto text = linkButtons_[i].Content().as<StackPanel>().Children().GetAt(1).as<TextBlock>();
+        text.Text(label);
+        Automation::AutomationProperties::SetName(linkButtons_[i], label);
+        text.Measure(Windows::Foundation::Size{1e6f, 1e6f});
+        linkWidths_[i] = text.DesiredSize().Width + kLinkChrome;
     }
     linksWidth_ = -1;
     LayoutLinks(LinksPanel().ActualWidth() > 0 ? LinksPanel().ActualWidth() : 10000);
@@ -742,7 +855,7 @@ std::wstring MainWindow::PrimaryVerb() const {
     return Str("button.install");
 }
 
-void MainWindow::ShowPage(Page page) {
+void MainWindow::ShowPage(Page page, bool keepFocus) {
     page_ = page;
     const bool summary = page == Page::Welcome || page == Page::Progress || page == Page::Result;
     SetVisible(SummaryPage(), summary);
@@ -797,6 +910,7 @@ void MainWindow::ShowPage(Page page) {
         UpdateInfoLines();
     }
     UpdateFooter();
+    if (keepFocus) return;
     if (page == Page::Inputs && !inputs_.empty()) {
         const InputField& first = inputs_.front();
         if (first.text) first.text.Focus(FocusState::Programmatic);
@@ -1246,6 +1360,8 @@ void MainWindow::BuildInputs() {
         Automation::AutomationProperties::SetLiveSetting(error, Automation::Peers::AutomationLiveSetting::Polite);
         group.Children().Append(error);
         field.error = error;
+        field.control = control;
+        if (!description.empty()) field.description = group.Children().GetAt(1).as<TextBlock>();
         InputsPanel().Children().Append(group);
         inputs_.push_back(std::move(field));
     }

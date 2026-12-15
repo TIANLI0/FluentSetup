@@ -38,6 +38,8 @@ private:
         winrt::Microsoft::UI::Xaml::Controls::TextBox text{nullptr};
         winrt::Microsoft::UI::Xaml::Controls::PasswordBox password{nullptr};
         winrt::Microsoft::UI::Xaml::Controls::ComboBox combo{nullptr};
+        winrt::Microsoft::UI::Xaml::Controls::Control control{nullptr};  // whichever of the three above is in use
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock description{nullptr};  // null without a description
         winrt::Microsoft::UI::Xaml::Controls::TextBlock error{nullptr};
         bool required = false;
         bool ok = true;
@@ -58,15 +60,21 @@ private:
     winrt::fire_and_forget LoadIconFrame(std::wstring path, int pixels,
                                          std::function<void(winrt::Microsoft::UI::Xaml::Media::ImageSource const&)> apply);
     void ApplyHello();
+    void ApplyHeaderTexts();
+    void ApplyLicenseInline();
     void ApplyStaticText();
+    void RefreshLanguageTexts();
+    void RefreshLinkTexts();
     void UpdateInfoLines();
     // ui.languages: the first-page picker (install only, never in the Builder preview, which has no bootstrapper).
     [[nodiscard]] bool LanguagePickerOn() const;
     void FillLanguages();
-    // A new hello after setLanguage: redraws every string, keeping what the user has already chosen.
+    // A new hello after setLanguage: the texts of the live controls change in place, so nothing the user has chosen,
+    // focused or hovered is touched; the controls are only rebuilt if the new hello needs different ones.
     void OnHelloChanged(fsetup::json::Value hello);
 
-    void ShowPage(Page page);
+    // keepFocus: only refresh what the page shows; the focus stays where it is (a language switch on the first page).
+    void ShowPage(Page page, bool keepFocus = false);
     void UpdateFooter();
     [[nodiscard]] bool HasOptions() const;
     [[nodiscard]] bool ShowsLicense() const;
@@ -119,6 +127,7 @@ private:
     bool operationStarted_ = false;  // the operation was started once (a retry after a failure keeps the language)
     bool populatingLanguage_ = false;  // FillLanguages is changing the picker's selection: not a user choice
     std::wstring requestedLanguage_;  // the last tag sent with setLanguage (the answer may still be on its way)
+    std::string controlShape_;        // which choice/variant/input/link controls exist (ControlShape of the hello they were built from)
     std::vector<InputField> inputs_;
     std::vector<winrt::Microsoft::UI::Xaml::Controls::HyperlinkButton> linkButtons_;
     std::vector<double> linkWidths_;

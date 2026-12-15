@@ -134,11 +134,11 @@
                             </Grid>
                             <TextBlock x:Name="SizeLabel" Grid.Row="3" Style="{StaticResource DetailLabelStyle}" />
                             <TextBlock x:Name="SizeLine" Grid.Row="3" Grid.Column="1" Style="{StaticResource InfoLineStyle}" />
-                            <!-- Language picker (ui.languages): first page of an install only. The label is the same in every
-                                 language on purpose, so the row can be found whatever language the installer is in. -->
+                            <!-- Language picker (ui.languages): first page of an install only. The label is translated like the
+                                 others; the box is as wide as the longest language name. -->
                             <TextBlock x:Name="LanguageLabel" Grid.Row="4" Style="{StaticResource DetailLabelStyle}" VerticalAlignment="Center"
                                        Visibility="Collapsed" />
-                            <ComboBox x:Name="LanguageCombo" Grid.Row="4" Grid.Column="1" MinWidth="200" Margin="0,0,0,8"
+                            <ComboBox x:Name="LanguageCombo" Grid.Row="4" Grid.Column="1" Margin="0,0,0,8"
                                       HorizontalAlignment="Left" Visibility="Collapsed" SelectionChanged="OnLanguageChanged" />
                         </Grid>
                             </StackPanel>
