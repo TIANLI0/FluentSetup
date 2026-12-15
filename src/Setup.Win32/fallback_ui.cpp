@@ -1556,7 +1556,9 @@ LRESULT CALLBACK Window::ListProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, 
         case WM_MOUSEMOVE: {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, h, 0};
             ::TrackMouseEvent(&track);
-            win->SetLicenseHot(win->LicenseRowAt(point()));
+            const int row = win->LicenseRowAt(point());
+            win->SetLicenseHot(row);
+            if ((w & MK_LBUTTON) && row < 0) return 0;  // a drag must not select a group title
             break;
         }
         case WM_MOUSELEAVE: win->SetLicenseHot(-1); break;
