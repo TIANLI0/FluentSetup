@@ -83,7 +83,8 @@ TEST(versions) {
 
 TEST(json_round_trip_and_unicode) {
     json::Value v;
-    CHECK(json::Parse(R"({"a":1,"b":[true,false,null],"c":"x\u00e9\ud83d\ude00","d":-2.5e3,"e":{"f":"\"q\""}})", v));
+    const char* text = R"({"a":1,"b":[true,false,null],"c":"x\u00e9\ud83d\ude00","d":-2.5e3,"e":{"f":"\"q\""}})";
+    CHECK(json::Parse(text, v));
     CHECK(v["a"].asInt() == 1);
     CHECK(v["b"].array().size() == 3 && v["b"].array()[0].asBool());
     CHECK(v["c"].asWide() == L"x\u00e9\U0001F600");
