@@ -194,6 +194,7 @@ public static partial class ProjectValidator
             if (!File.Exists(Resolve(projectDirectory, file))) d.Error("FS1310", $"ui.licenses.{lang}", $"License file not found: {Resolve(projectDirectory, file)}");
             else if (new FileInfo(Resolve(projectDirectory, file)).Length > 1024 * 1024) d.Error("FS1306", $"ui.licenses.{lang}", "License file is larger than 1 MB.");
         }
+        if (ui.LicenseList is { } licenseList) ValidateLicenseList(ui, licenseList, projectDirectory, d);
         ExtensionValidator.Validate(p, d);
         IntegrationValidator.Validate(p, projectDirectory, d);
         var texts = Localization.Load(p, projectDirectory, d);  // reports problems in the localization folder
@@ -202,6 +203,54 @@ public static partial class ProjectValidator
         if (p.Signing.Enabled) SigningValidator.Validate(p.Signing, projectDirectory, d);
         ValidateUpdate(p, d);
         return d;
+    }
+
+    /// <summary>Largest license file of ui.licenseList, and the most all its files together may add to the package header.</summary>
+    private const long MaxListFileBytes = 1024 * 1024, MaxListTotalBytes = 4 * 1024 * 1024;
+
+    /// <summary>ui.licenseList: rows with a name, a license and at least one readable file; the texts go into the header.</summary>
+    private static void ValidateLicenseList(UiSettings ui, LicenseListSettings list, string projectDirectory, DiagnosticBag d)
+    {
+        if (ui.LicenseStyle != "inline") d.Warning("FS1319", "ui.licenseList", "The license list is only shown with ui.licenseStyle \"inline\"; it is ignored.");
+        if (list.Groups.Count == 0) d.Error("FS1329", "ui.licenseList.groups", "The license list has no groups.");
+        void Keys(string field, Dictionary<string, string> text)
+        {
+            foreach (var lang in text.Keys.Where(k => !Localization.IsLanguageTag(k) && k != "*"))
+                d.Warning("FS1335", $"{field}.{lang}", $"'{lang}' is not a language tag such as en-US or ru-RU; this text is ignored.");
+        }
+
+        long total = 0;
+        for (var g = 0; g < list.Groups.Count; g++)
+        {
+            var group = list.Groups[g];
+            var gf = $"ui.licenseList.groups[{g}]";
+            Keys($"{gf}.title", group.Title);
+            if (group.Items.Count == 0) d.Error("FS1329", $"{gf}.items", "The group has no items.");
+            for (var i = 0; i < group.Items.Count; i++)
+            {
+                var item = group.Items[i];
+                var f = $"{gf}.items[{i}]";
+                if (string.IsNullOrWhiteSpace(item.Name)) d.Error("FS1330", $"{f}.name", "Give the component a name.");
+                if (string.IsNullOrWhiteSpace(item.License)) d.Error("FS1330", $"{f}.license", "Give the short name of the license, e.g. MIT.");
+                Keys($"{f}.role", item.Role);
+                Keys($"{f}.credit", item.Credit);
+                if (item.Files.Count == 0) d.Error("FS1331", $"{f}.files", "Name at least one license file.");
+                for (var k = 0; k < item.Files.Count; k++)
+                {
+                    var path = Resolve(projectDirectory, item.Files[k]);
+                    if (!File.Exists(path)) { d.Error("FS1332", $"{f}.files[{k}]", $"License file not found: {path}"); continue; }
+                    var length = new FileInfo(path).Length;
+                    if (length > MaxListFileBytes) d.Error("FS1333", $"{f}.files[{k}]", "License file is larger than 1 MB.");
+                    total += length;
+                }
+            }
+        }
+        if (total > MaxListTotalBytes) d.Error("FS1334", "ui.licenseList", "The license files of the list add up to more than 4 MB.");
+        if (list.Note is { } note)
+        {
+            Keys("ui.licenseList.note.title", note.Title);
+            Keys("ui.licenseList.note.text", note.Text);
+        }
     }
 
     /// <summary>ui.languages: known tags only (a built-in language, or one with strings in ui.strings or ui.localization),

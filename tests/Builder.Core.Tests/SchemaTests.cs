@@ -79,6 +79,7 @@ public class SchemaTests
         p.Associations[0].Extensions.Add(".note");
         p.Uninstall.Elevated.ServiceAccess[0].Rights.Add("START");
         p.Signing.Command!.Arguments.Add("{file}");
+        p.Ui.LicenseList!.Groups[0].Items[0].Files.Add("licenses/component.txt");
         // Items the builder only accepts with an id or name: what a real project has.
         var node = JsonNode.Parse(ProjectSerializer.Serialize(p))!.AsObject();
         FillRequired(node, SchemaNode.Value, SchemaNode.Value);

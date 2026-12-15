@@ -417,6 +417,9 @@ $inlineProject = $project | ConvertTo-Json -Depth 10 | ConvertFrom-Json
 $inlineProject.PSObject.Properties.Remove('inputs')
 $inlineProject.PSObject.Properties.Remove('configFiles')
 $inlineProject.ui | Add-Member -NotePropertyName licenseStyle -NotePropertyValue 'inline' -Force
+# ui.licenseList: the license link opens one group with one row; the row shows the text of its file.
+$listRow = [ordered]@{ name = 'DemoComponent'; role = [ordered]@{ 'en-US' = 'demo' }; license = 'MIT'; files = @($inlineProject.ui.license) }
+$inlineProject.ui | Add-Member -NotePropertyName licenseList -NotePropertyValue ([ordered]@{ groups = @([ordered]@{ title = [ordered]@{ 'en-US' = 'Components' }; items = @($listRow) }) }) -Force
 $inlineProject.output | Add-Member -NotePropertyName fileName -NotePropertyValue '{AppName}-{Version}-inline-Setup.exe' -Force
 $inlinePath = Join-Path $work 'project-inline.json'
 [IO.File]::WriteAllText($inlinePath, ($inlineProject | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
@@ -434,9 +437,22 @@ foreach ($ui in $FrontEnds) {
         # UI Automation reaches the WinUI hyperlink; a link inside a Win32 SysLink is not an element of its own.
         if ($ui -eq 'win32') { continue }
         Invoke-UiaButton -Root $w -Name $en.'license.inlineLink'
-        Check "${ui}: inline license: the license can be read" { Find-Any $w @($en.'license.inlineSubtitle') }
+        $rowName = 'DemoComponent ' + [char]0x2014 + ' demo, MIT'
+        $rowSubtitle = 'MIT ' + [char]0x00B7 + ' demo'
+        Check "${ui}: inline license: the list is shown (group title and row)" { (Find-Any $w @('Components')) -and (Find-Any $w @($rowName)) }
         Check "${ui}: inline license: no accept box" { -not (Test-UiaElement -Root $w -Name $en.'license.accept') -and -not (Test-UiaElement -Root $w -Name ('&' + $en.'license.accept')) }
         Check "${ui}: inline license: only the way back, no Install or Cancel" { -not (Test-UiaElement -Root $w -Name 'Install') -and -not (Test-UiaElement -Root $w -Name 'Cancel') }
+        # The one button is at the left edge of the footer: its left side is in the left third of the window.
+        Check "${ui}: inline license: the back button is at the left of the footer" {
+            $back = Find-UiaElement -Root $w -Name $en.'license.backToSetup'
+            $win = $w.Current.BoundingRectangle
+            $back.Current.BoundingRectangle.Left -lt ($win.Left + $win.Width / 3)
+        }
+        Invoke-UiaButton -Root $w -Name $rowName
+        Check "${ui}: inline license: a row opens its text (heading and subtitle)" { (Find-Any $w @('DemoComponent')) -and (Find-Any $w @($rowSubtitle)) }
+        Check "${ui}: inline license: on the text the button is Back to list" { (Test-UiaElement -Root $w -Name $en.'license.backToList') -and -not (Test-UiaElement -Root $w -Name $en.'license.backToSetup') }
+        Invoke-UiaButton -Root $w -Name $en.'license.backToList'
+        Check "${ui}: inline license: Back to list returns to the list" { Find-Any $w @($rowName) }
         Invoke-UiaButton -Root $w -Name $en.'license.backToSetup'
         Check "${ui}: inline license: Back to setup returns to the first page" { Find-Any $w @("Install $appName ${version}?") }
     } finally {

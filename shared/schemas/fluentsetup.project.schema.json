@@ -282,6 +282,105 @@
         }
       }
     },
+    "licenseList": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "default": null,
+      "description": "Only with ui.licenseStyle \"inline\": the license link of the first page opens a list of components with their licenses, in groups; a click on a row shows that component's text inside the installer. ui.license / ui.licenses stay required: they are the accepted text for quiet installs and winget. null = no list (the link opens ui.license).",
+      "required": [
+        "groups"
+      ],
+      "properties": {
+        "groups": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Groups of rows, each with an optional heading.",
+          "items": {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "title": {
+                "$ref": "#/$defs/localizedText",
+                "description": "Heading of the group per language. Leave it out for none."
+              },
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "license",
+                    "files"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Component name, shown in semibold (not translated)."
+                    },
+                    "role": {
+                      "$ref": "#/$defs/localizedText",
+                      "description": "What the component is used for, per language, shown after the name (\"Name - role\")."
+                    },
+                    "license": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Short license name shown at the right of the row, e.g. \"MIT\", \"Apache-2.0\"."
+                    },
+                    "credit": {
+                      "$ref": "#/$defs/localizedText",
+                      "description": "Copyright or origin line under the name, per language."
+                    },
+                    "files": {
+                      "type": "array",
+                      "minItems": 1,
+                      "description": "Plain-text license files (UTF-8, up to 1 MB each), relative to the project file or absolute. With more than one, they are shown one after another, each after a line with its file name.",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "note": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "default": null,
+          "description": "A remark under the list, e.g. where the models come from.",
+          "required": [
+            "title",
+            "text"
+          ],
+          "properties": {
+            "title": {
+              "$ref": "#/$defs/localizedText",
+              "description": "Short heading of the remark per language, shown in semibold."
+            },
+            "text": {
+              "type": "object",
+              "description": "The remark per language, keyed by language tag (up to 4096 characters each).",
+              "propertyNames": {
+                "maxLength": 16
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "app": {
       "type": "object",
       "description": "Identity of the app; shown in the installer and in Windows Settings > Apps.",
@@ -1928,7 +2027,10 @@
             "inline"
           ],
           "default": "page",
-          "description": "How the license is accepted: \"page\" = a license page with an \"I accept\" box before installing; \"inline\" = the first page says \"By installing, you accept the license terms\" with a link to read them (one step less)."
+          "description": "How the license is accepted: \"page\" = a license page with an \"I accept\" box before installing; \"inline\" = the first page says \"By installing, you accept the license terms\" with a link to read them (one step less). The license opened from the link is read-only; its one button, \"Back to setup\", is at the left of the bottom bar (Esc does the same)."
+        },
+        "licenseList": {
+          "$ref": "#/$defs/licenseList"
         },
         "localization": {
           "type": "string",

@@ -788,8 +788,9 @@ How an app finds `uninstall.exe`, reads the result of `/check-update` and starts
 | `accentColor` | string | `""` | `#RRGGBB`. Required when `useSystemAccent` is `false` (FS1303). |
 | `license` | string | `""` | Plain-text license file (max 1 MB). If set, the user must accept it before installing. |
 | `licenseMode` | `firstInstall` \| `always` | `"firstInstall"` | `always` also shows the license before upgrades and reinstalls (e.g. a user agreement that must be accepted for every version). |
-| `licenseStyle` | `page` \| `inline` | `"page"` | How the license is accepted. `page`: a license page with an "I accept" box before installing. `inline`: one step less; the first page says "By installing, you accept the license terms" with a link that shows the license, and **Install** starts right away. The license opened from the link is only for reading: its one button, **Back to setup** (or Esc), returns to the first page. Choose what your license requires (some agreements need the explicit box). |
+| `licenseStyle` | `page` \| `inline` | `"page"` | How the license is accepted. `page`: a license page with an "I accept" box before installing. `inline`: one step less; the first page says "By installing, you accept the license terms" with a link that shows the license, and **Install** starts right away. The license opened from the link is only for reading: its one button, **Back to setup** (or Esc), is at the left of the bottom bar, and Install and Cancel are not shown there. With `licenseList` the link opens the list instead. Choose what your license requires (some agreements need the explicit box). |
 | `licenses` | object | `{}` | Per-language license files, e.g. `{ "zh-CN": "license_zh.txt" }`. Without one for the installer language (or the same language in another region, as for `label`), `license` is shown. |
+| `licenseList` | object | none | Only with `licenseStyle: "inline"` (FS1319 warns otherwise). The link of the first page opens a list of components grouped like the Licenses page of an app, and a click on a row (or Enter) shows that component's license text in the installer; **Back to list** (or Esc) returns, and **Back to setup** (or Esc) leaves the list. `license` / `licenses` stay required: they are the text accepted by quiet installs and winget, and what the link opens when there is no list. See *License list* below. |
 | `localization` | string | `""` | Folder with one `<language>.json` per language; see *Localization*. |
 | `defaultLanguage` | `auto` \| language tag | `"auto"` | `auto` follows the user's Windows display languages (first one the installer supports; else en-US). A tag pins the language: a built-in one, a regional tag of one (`de-CH` → `de-DE`) or a language the package brings strings for; see *Localization*. `/lang` overrides this setting. With `languages` set, only those languages are considered. |
 | `languages` | array of language tags | `[]` | The languages the installer offers, e.g. `["en-US", "ru-RU"]`: built-in ones, or ones the package brings strings for (`ui.strings`, `ui.localization`); each once (FS1316 unknown tag, FS1317 duplicate). Empty: every built-in language and every package language, as before. When set, `defaultLanguage` and the Windows display languages pick **only from this list**, and when none of them matches the **first entry** is used, so `["en-US", "ru-RU"]` gives Russian to a Russian Windows and English to everything else. `/lang` is not restricted. With more than one entry the first page shows a language picker (see `languagePicker`). |
@@ -830,6 +831,53 @@ out of `fluentsetup.json` in a folder named by `ui.localization`, one file per l
 `options` and `actions` are keyed by id (`options[].id`, `actions[].id`), `license` is relative to the localization
 folder. A file wins over inline texts for its language. Files whose name is not a language tag are reported (FS1321) and
 ignored; unknown ids give warnings (FS1323, FS1324).
+
+### License list
+
+For a product that bundles components under their own licenses, `ui.licenseList` shows them as groups of rows (name and
+role, credit, short license name) instead of one long text. It needs `licenseStyle: "inline"`; the files are read at
+build time and their text is stored in the package.
+
+```json
+"ui": {
+  "license": "LICENSE.txt",
+  "licenseStyle": "inline",
+  "licenseList": {
+    "groups": [
+      {
+        "title": { "en-US": "Open-source components", "ru-RU": "Открытые компоненты" },
+        "items": [
+          {
+            "name": "zstd",
+            "role": { "en-US": "compression", "ru-RU": "сжатие" },
+            "license": "BSD-3-Clause",
+            "credit": { "*": "Copyright (c) Meta Platforms, Inc." },
+            "files": ["licenses/zstd.txt"]
+          }
+        ]
+      }
+    ],
+    "note": { "title": { "en-US": "Thanks" }, "text": { "en-US": "Every component keeps its own license." } }
+  }
+}
+```
+
+| Property | Type | Meaning |
+|---|---|---|
+| `groups` | array | **Required**, at least one. Each group has `items` (at least one; FS1329) and an optional `title`. |
+| `groups[].items[].name` | string | **Required.** Shown in semibold; not translated (FS1330). |
+| `groups[].items[].license` | string | **Required.** Short license name at the right of the row, e.g. `MIT` (FS1330). |
+| `groups[].items[].files` | array | **Required.** Plain-text license files, relative to the project file; UTF-8, up to 1 MB each and 4 MB for the whole list (FS1331 none, FS1332 not found, FS1333 too large, FS1334 total). With several files they are shown one after another, each after a line with its file name. |
+| `groups[].items[].role` | object | What the component is used for, shown after the name (`Name — role`). |
+| `groups[].items[].credit` | object | Copyright or origin line under the name. |
+| `groups[].title` | object | Heading of the group. |
+| `note` | object | `title` and `text` shown under the list. |
+
+`title`, `role`, `credit` and the `note` texts are objects with one entry per language, picked like every per-language
+text: the installer's language, else the same language in another region, else `"*"`, else `en-US`. A key that is not a
+language tag is ignored (FS1335). A click on a row, or Enter, shows its text with the name as the heading and the
+license (and role) under it; **Back to list** or Esc returns to the list. Both interfaces show the list. `license` /
+`licenses` are still required and are the text accepted by quiet installs and winget.
 
 ## output
 

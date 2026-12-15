@@ -30,6 +30,7 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnLicenseChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnLicenseEscape(winrt::Microsoft::UI::Xaml::Input::KeyboardAccelerator const&,
                          winrt::Microsoft::UI::Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args);
+    void OnLicenseBackClick(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
 
 private:
     // One field of the Settings page. `ok` is the bootstrapper's verdict for the value shown (false while a check of a
@@ -84,9 +85,20 @@ private:
     [[nodiscard]] bool LicenseInline() const;
     // A license page the flow goes through ("page" style) before the install starts.
     [[nodiscard]] bool LicensePageInFlow() const { return ShowsLicense() && !LicenseInline(); }
-    // Inline style, license page: only for reading. One button, "Back to setup"; Install, Cancel and "launch when
-    // ready" are hidden there so it is clear the button closes the text, not the installer.
+    // Inline style, license page: only for reading. One button at the left of the bottom bar ("Back to setup", or "Back
+    // to list" on a row's text); Install, Cancel and "launch when ready" are hidden there so it is clear the button
+    // closes the text, not the installer.
     [[nodiscard]] bool ReadingLicense() const { return page_ == Page::License && LicenseInline(); }
+    // ui.licenseList: the license page shows rows grouped like a list of open-source licenses; a row opens its text.
+    [[nodiscard]] bool LicenseListOn() const;
+    [[nodiscard]] const fsetup::json::Value* LicenseItemAt(int index) const;  // rows are numbered across the groups
+    void BuildLicenseList();
+    void OpenLicenseRow(int index);
+    // Heading, subtitle and text of the license page for what it shows: the list, one row's text, or the license.
+    void UpdateLicenseView();
+    void FocusLicense();
+    // Back one level: a row's text -> the list -> the page the license was opened from.
+    void LicenseBack();
     void BuildLinks();
     // Puts the link buttons into rows that fit `width` (WinUI has no wrap panel).
     void LayoutLinks(double width);
@@ -117,6 +129,10 @@ private:
     HWND hwnd_ = nullptr;
     Page page_ = Page::Welcome;
     Page licenseReturn_ = Page::Welcome;  // inline license: the page "Back to setup" returns to
+    std::wstring licenseBody_;            // the license text of the hello (ui.licenseText)
+    int licenseOpen_ = -1;                // the row whose text is shown; -1 = the list (or the one text without a list)
+    int licenseFocusRow_ = 0;             // the row that gets the focus when the list is shown
+    std::vector<winrt::Microsoft::UI::Xaml::Controls::Button> licenseRows_;
     ResultKind result_ = ResultKind::None;
     bool cancellable_ = true;
     bool cancelRequested_ = false;

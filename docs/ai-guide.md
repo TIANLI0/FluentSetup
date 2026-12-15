@@ -293,7 +293,7 @@ committed. Apps & features "Modify" runs `uninstall.exe /modify` (Change page + 
 | FS10xx | `app` |
 | FS11xx | `files` (FS1101 source, FS1106 bad glob, FS1107–FS1109 bad/duplicate target paths, FS1110 main executable missing, FS1111–FS1119 variants, FS1120–FS1124 source folder walk: unreadable folder, skipped link, too many files, file and folder clash, nothing to install) |
 | FS12xx | `install` (scope, directory templates, offers, Windows build) |
-| FS13xx | `ui` (FS1304 language, FS1306 license size, FS1311 licenseMode, FS1315 licenseStyle, FS1316–FS1318 languages, FS1320–FS1328 localization) |
+| FS13xx | `ui` (FS1304 language, FS1306 license size, FS1311 licenseMode, FS1315 licenseStyle, FS1316–FS1318 languages, FS1319 and FS1329–FS1335 licenseList, FS1320–FS1328 localization) |
 | FS14xx | `output` |
 | FS15xx | `signing` (FS1501 no certificate, FS1504 provider, FS1505–FS1509 `trustedSigning`, FS1510–FS1516 `command`, FS1518 thumbprint, FS1519 provider needs Windows) |
 | FS16xx | requirements, options, actions, cleanup, variants filters (FS1640–FS1642: a referenced file is not in the package; FS1670–FS1683 VC++, custom prerequisites, `auto`, download signer; FS1684–FS1685 `install.legacyMsi`) |

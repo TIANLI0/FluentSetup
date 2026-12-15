@@ -17,13 +17,21 @@ release workflow publishes the section of the pushed tag as the release notes.
   longest language name, its label is the string `label.language` (translated, and overridable in `ui.strings`), and
   switching the language changes the texts of the existing controls instead of building the page again: nothing
   blinks, and the values, focus and selection stay.
+- License list. With `ui.licenseStyle: "inline"`, the new project property `ui.licenseList` makes the license link
+  open components in groups (name and role, credit, short license name) like the Licenses page of an app; a click on
+  a row, or Enter, shows that component's license text inside the installer, and **Back to list** (new string
+  `license.backToList`) or Esc returns. Rows come from files, with texts per language, and an optional note under the
+  list; `ui.license` / `ui.licenses` stay the accepted text for quiet installs and winget. Both interfaces show it. New
+  diagnostics FS1319 (list without the inline style), FS1329–FS1335 (empty groups, missing name or license, no files,
+  file not found or too large, list too large, a text key that is not a language tag).
 
 ### Changed
 
 - `ui.licenseStyle: "inline"`: the license opened from the first-page link is only for reading. Its one button is
-  **Back to setup** (new string `license.backToSetup`; Esc does the same); Install, Cancel and "launch when ready"
-  are not shown there, so the button cannot be taken for leaving the installer. The sentence with the link on the
-  first page uses the body text of the page instead of the smaller grey caption.
+  **Back to setup** (new string `license.backToSetup`; Esc does the same), an ordinary button at the left of the
+  bottom bar; Install, Cancel and "launch when ready" are not shown there, so the button cannot be taken for leaving
+  the installer. The sentence with the link on the first page uses the body text of the page instead of the smaller
+  grey caption.
 
 ## [1.6.1] - 2026-12-01
 

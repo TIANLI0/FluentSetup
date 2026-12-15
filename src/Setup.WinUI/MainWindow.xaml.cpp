@@ -267,8 +267,6 @@ void MainWindow::ApplyStaticText() {
     ScopeMachineRadio().Content(box_value(Str("options.scope.machineShort")));
     DesktopCheck().Content(box_value(Str("options.desktop")));
     StartMenuCheck().Content(box_value(Str("options.startMenu")));
-    LicenseHeading().Text(Str("license.title"));
-    LicenseSubtitle().Text(Str("license.subtitle"));
     LicenseAccept().Content(box_value(Str("license.accept")));
     LaunchCheck().Content(box_value(Str("launchWhenReady")));
     PublisherLabel().Text(Str("label.publisher"));
@@ -356,6 +354,8 @@ void MainWindow::ApplyLicenseInline() {
     link.Inlines().Append(run(Str("license.inlineLink")));
     link.Click([this](auto&&, auto&&) {
         licenseReturn_ = page_;
+        licenseOpen_ = -1;
+        licenseFocusRow_ = 0;
         ShowPage(Page::License);
     });
     inlines.Append(link);
@@ -416,8 +416,10 @@ void MainWindow::ApplyHello() {
     BuildInputs();
     RemoveDataCheck().IsChecked(h["userData"]["value"].asBool());
     UserDataPaths().Text(h["userData"]["paths"].asWide());
-    LicenseText().Text(h["ui"]["licenseText"].asWide());
+    licenseBody_ = h["ui"]["licenseText"].asWide();
     if (LicenseInline()) ApplyLicenseInline();
+    BuildLicenseList();
+    UpdateLicenseView();
     BuildLinks();
     if (LanguagePickerOn() && LanguageCombo().Items().Size() == 0) FillLanguages();
     UpdateInfoLines();
@@ -477,11 +479,13 @@ void MainWindow::RefreshLanguageTexts() {
     }
 
     const std::wstring license = h["ui"]["licenseText"].asWide();
-    if (std::wstring(LicenseText().Text()) != license) {
-        LicenseText().Text(license);
+    if (licenseBody_ != license) {
+        licenseBody_ = license;
         LicenseAccept().IsChecked(false);  // the license text changed with the language: an acceptance of the old text does not carry over
     }
     if (LicenseInline()) ApplyLicenseInline();
+    BuildLicenseList();  // the rows' texts are in the new language; the open row and the page stay
+    UpdateLicenseView();
     RefreshLinkTexts();
     UpdateInfoLines();
 }
@@ -888,11 +892,7 @@ void MainWindow::ShowPage(Page page, bool keepFocus) {
     const bool picker = page == Page::Welcome && LanguagePickerOn();
     SetVisible(LanguageLabel(), picker);
     SetVisible(LanguageCombo(), picker);
-    if (page == Page::License) {
-        // Inline style: the page is only for reading; installing from here accepts it like the first page says.
-        SetVisible(LicenseAccept(), !LicenseInline());
-        LicenseSubtitle().Text(Str(LicenseInline() ? "license.inlineSubtitle" : "license.subtitle"));
-    }
+    if (page == Page::License) UpdateLicenseView();
 
     if (page == Page::Welcome) {
         const std::string relation = Hello()["existing"]["relation"].asString();
@@ -917,7 +917,7 @@ void MainWindow::ShowPage(Page page, bool keepFocus) {
         else if (first.password) first.password.Focus(FocusState::Programmatic);
         else if (first.combo) first.combo.Focus(FocusState::Programmatic);
     } else if (ReadingLicense()) {
-        SecondaryButton().Focus(FocusState::Programmatic);
+        FocusLicense();
     } else if (PrimaryButton().Visibility() == Visibility::Visible && PrimaryButton().IsEnabled()) {
         PrimaryButton().Focus(FocusState::Programmatic);
     } else if (CancelButton().Visibility() == Visibility::Visible && CancelButton().IsEnabled()) {
@@ -949,8 +949,8 @@ void MainWindow::UpdateFooter() {
             primaryEnabled = InputsValid() && pathOk_ && !pathDirty_;
             break;
         case Page::License:
-            secondaryVisible = true;
-            secondary = Str(ReadingLicense() ? "license.backToSetup" : "button.back");
+            secondaryVisible = !ReadingLicense();  // reading: LicenseBackButton is the only button
+            secondary = Str("button.back");
             primaryVisible = !ReadingLicense();
             primary = PrimaryVerb();
             shield = NeedsElevation();
@@ -976,8 +976,9 @@ void MainWindow::UpdateFooter() {
     SetVisible(LaunchCheck(), beforeStart && LaunchOffered() && !ReadingLicense());
     SetVisible(ProgressPanel(), page_ == Page::Progress);
     SetVisible(SecondaryButton(), secondaryVisible);
-    // Reading an inline license: "Back to setup" is the only button, and the default one.
-    SecondaryButton().Style(RootGrid().Resources().Lookup(box_value(ReadingLicense() ? L"FooterAccentButtonStyle" : L"FooterButtonStyle")).as<Style>());
+    // Reading an inline license: one ordinary button at the left, "Back to list" on a row's text, else "Back to setup".
+    SetVisible(LicenseBackButton(), ReadingLicense());
+    LicenseBackButton().Content(box_value(Str(LicenseListOn() && licenseOpen_ >= 0 ? "license.backToList" : "license.backToSetup")));
     SetVisible(CancelButton(), !ReadingLicense());
     SecondaryButton().Content(box_value(secondary));
     SetVisible(PrimaryButton(), primaryVisible);
@@ -1020,10 +1021,12 @@ void MainWindow::OnSecondaryClick(IInspectable const&, RoutedEventArgs const&) {
             if (CanRepair()) StartRepair();
             break;
         case Page::Inputs: ShowPage(Page::Welcome); break;
-        case Page::License: ShowPage(LicenseInline() ? licenseReturn_ : HasInputsPage() ? Page::Inputs : Page::Welcome); break;
+        case Page::License: ShowPage(HasInputsPage() ? Page::Inputs : Page::Welcome); break;
         default: break;
     }
 }
+
+void MainWindow::OnLicenseBackClick(IInspectable const&, RoutedEventArgs const&) { LicenseBack(); }
 
 void MainWindow::OnCancelClick(IInspectable const&, RoutedEventArgs const&) { RequestClose(); }
 
@@ -1480,6 +1483,210 @@ void MainWindow::OnLicenseChanged(IInspectable const&, RoutedEventArgs const&) {
 void MainWindow::OnLicenseEscape(Xaml::Input::KeyboardAccelerator const&, Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args) {
     if (!ReadingLicense()) return;  // license page in the flow: Esc is Cancel, as everywhere else
     args.Handled(true);
+    LicenseBack();
+}
+
+bool MainWindow::LicenseListOn() const {
+    if (!LicenseInline()) return false;
+    for (const auto& group : Hello()["ui"]["licenseList"]["groups"].array()) {
+        if (!group["items"].array().empty()) return true;
+    }
+    return false;
+}
+
+const Value* MainWindow::LicenseItemAt(int index) const {
+    int at = 0;
+    for (const auto& group : Hello()["ui"]["licenseList"]["groups"].array()) {
+        for (const auto& item : group["items"].array()) {
+            if (at++ == index) return &item;
+        }
+    }
+    return nullptr;
+}
+
+// "Name — role" with the name in semibold; the row's accessible name adds the license.
+static std::wstring RowTitle(const Value& item) {
+    std::wstring title = item["name"].asWide();
+    if (const std::wstring role = item["role"].asWide(); !role.empty()) title += L" \u2014 " + role;
+    return title;
+}
+
+// The list of ui.licenseList like the licenses page of an app: a title per group, a card with one row per component,
+// thin lines between the rows, the note under the last card. The rows are buttons, so Tab, arrows, Enter and Space work.
+void MainWindow::BuildLicenseList() {
+    namespace Docs = winrt::Microsoft::UI::Xaml::Documents;
+    int focused = -1;
+    for (size_t i = 0; i < licenseRows_.size(); ++i) {
+        if (licenseRows_[i].FocusState() != FocusState::Unfocused) focused = static_cast<int>(i);
+    }
+    licenseRows_.clear();
+    LicenseListPanel().Children().Clear();
+    if (!LicenseListOn()) return;
+
+    const Style rowStyle = RootGrid().Resources().Lookup(box_value(L"LicenseRowStyle")).as<Style>();
+    const auto text = [](double size, const wchar_t* brush) {
+        TextBlock t;
+        t.FontSize(size);
+        t.TextWrapping(TextWrapping::Wrap);
+        t.Foreground(ThemeBrush(brush));
+        return t;
+    };
+    int index = 0;
+    bool firstGroup = true;
+    for (const auto& group : Hello()["ui"]["licenseList"]["groups"].array()) {
+        const auto& items = group["items"].array();
+        if (items.empty()) continue;
+        StackPanel section;
+        section.Spacing(8);
+        section.Margin(Thickness{0, firstGroup ? 0.0 : 16.0, 0, 0});
+        firstGroup = false;
+        if (const std::wstring title = group["title"].asWide(); !title.empty()) {
+            TextBlock heading;
+            heading.Style(ThemeStyle(L"BodyStrongTextBlockStyle"));
+            heading.FontSize(14);
+            heading.Text(title);
+            heading.TextWrapping(TextWrapping::Wrap);
+            Automation::AutomationProperties::SetHeadingLevel(heading, Automation::Peers::AutomationHeadingLevel::Level2);
+            section.Children().Append(heading);
+        }
+        Border card;
+        card.Background(ThemeBrush(L"CardBackgroundFillColorDefaultBrush"));
+        card.BorderBrush(ThemeBrush(L"CardStrokeColorDefaultBrush"));
+        card.BorderThickness(Thickness{1, 1, 1, 1});
+        card.CornerRadius(CornerRadius{4, 4, 4, 4});
+        StackPanel rows;
+        for (size_t k = 0; k < items.size(); ++k, ++index) {
+            const Value& item = items[k];
+            if (k > 0) {
+                Border line;
+                line.Height(1);
+                line.Background(ThemeBrush(L"CardStrokeColorDefaultBrush"));
+                rows.Children().Append(line);
+            }
+            Grid content;
+            content.ColumnSpacing(12);
+            ColumnDefinition left, right;
+            left.Width(GridLength{1, GridUnitType::Star});
+            right.Width(GridLength{1, GridUnitType::Auto});
+            content.ColumnDefinitions().Append(left);
+            content.ColumnDefinitions().Append(right);
+
+            StackPanel lines;
+            TextBlock title = text(13, L"TextFillColorPrimaryBrush");
+            Docs::Run name;
+            name.Text(item["name"].asWide());
+            name.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+            title.Inlines().Append(name);
+            if (const std::wstring role = item["role"].asWide(); !role.empty()) {
+                Docs::Run r;
+                r.Text(L" \u2014 " + role);
+                title.Inlines().Append(r);
+            }
+            lines.Children().Append(title);
+            if (const std::wstring credit = item["credit"].asWide(); !credit.empty()) {
+                TextBlock c = text(12, L"TextFillColorSecondaryBrush");
+                c.Text(credit);
+                lines.Children().Append(c);
+            }
+            content.Children().Append(lines);
+            TextBlock license = text(12, L"TextFillColorPrimaryBrush");
+            license.Text(item["license"].asWide() + L" \u203A");
+            license.TextWrapping(TextWrapping::NoWrap);
+            license.VerticalAlignment(VerticalAlignment::Top);
+            Grid::SetColumn(license, 1);
+            content.Children().Append(license);
+
+            Button row;
+            row.Style(rowStyle);
+            row.Content(content);
+            // Rounded like the card where the row touches its corners, so the hover fill stays inside.
+            row.CornerRadius(CornerRadius{k == 0 ? 3.0 : 0.0, k == 0 ? 3.0 : 0.0, k + 1 == items.size() ? 3.0 : 0.0, k + 1 == items.size() ? 3.0 : 0.0});
+            Automation::AutomationProperties::SetName(row, RowTitle(item) + L", " + item["license"].asWide());
+            row.Click([this, index](auto&&, auto&&) { OpenLicenseRow(index); });
+            rows.Children().Append(row);
+            licenseRows_.push_back(row);
+        }
+        card.Child(rows);
+        section.Children().Append(card);
+        LicenseListPanel().Children().Append(section);
+    }
+    if (const Value& note = Hello()["ui"]["licenseList"]["note"]; note.isObject()) {
+        StackPanel box;
+        box.Spacing(2);
+        box.Margin(Thickness{0, 14, 0, 0});
+        if (const std::wstring title = note["title"].asWide(); !title.empty()) {
+            TextBlock t = text(12, L"TextFillColorPrimaryBrush");
+            t.FontWeight(winrt::Microsoft::UI::Text::FontWeights::SemiBold());
+            t.Text(title);
+            box.Children().Append(t);
+        }
+        if (const std::wstring body = note["text"].asWide(); !body.empty()) {
+            TextBlock t = text(12, L"TextFillColorSecondaryBrush");
+            t.Text(body);
+            box.Children().Append(t);
+        }
+        LicenseListPanel().Children().Append(box);
+    }
+    if (focused >= 0 && static_cast<size_t>(focused) < licenseRows_.size()) licenseRows_[static_cast<size_t>(focused)].Focus(FocusState::Programmatic);
+}
+
+// What the license page shows: the list (inline style with ui.licenseList), the text of the opened row, or the one license.
+void MainWindow::UpdateLicenseView() {
+    const bool list = LicenseListOn();
+    if (!list || !LicenseItemAt(licenseOpen_)) licenseOpen_ = -1;  // a language switch can change the rows
+    const bool showList = list && licenseOpen_ < 0;
+    SetVisible(LicenseListScroller(), showList);
+    SetVisible(LicenseText(), !showList);
+    // Inline style: the page is only for reading; installing from the first page accepts it.
+    SetVisible(LicenseAccept(), !LicenseInline());
+
+    std::wstring heading = Str("license.title"), subtitle = Str(LicenseInline() ? "license.inlineSubtitle" : "license.subtitle");
+    if (const Value* item = LicenseItemAt(licenseOpen_); list && item) {
+        heading = (*item)["name"].asWide();
+        subtitle = (*item)["license"].asWide();
+        if (const std::wstring role = (*item)["role"].asWide(); !role.empty()) subtitle += L" \u00B7 " + role;
+        std::wstring crlf;  // the text box breaks lines at CR LF
+        for (const wchar_t c : (*item)["text"].asWide()) {
+            if (c == L'\n') crlf += L'\r';
+            crlf += c;
+        }
+        LicenseText().Text(crlf);
+    } else if (!showList) {
+        LicenseText().Text(licenseBody_);
+    }
+    LicenseHeading().Text(heading);
+    LicenseSubtitle().Text(subtitle);
+    Automation::AutomationProperties::SetName(LicenseText(), heading);
+}
+
+void MainWindow::OpenLicenseRow(int index) {
+    licenseOpen_ = index;
+    licenseFocusRow_ = index;
+    UpdateLicenseView();
+    UpdateFooter();
+    FocusLicense();
+}
+
+// The list: the row that was opened last (the first one on opening); a text: the back button.
+void MainWindow::FocusLicense() {
+    LicensePage().UpdateLayout();
+    if (LicenseListOn() && licenseOpen_ < 0 && !licenseRows_.empty()) {
+        const size_t row = std::min(static_cast<size_t>(std::max(licenseFocusRow_, 0)), licenseRows_.size() - 1);
+        licenseRows_[row].Focus(FocusState::Programmatic);
+        licenseRows_[row].StartBringIntoView();
+    } else {
+        LicenseBackButton().Focus(FocusState::Programmatic);
+    }
+}
+
+void MainWindow::LicenseBack() {
+    if (LicenseListOn() && licenseOpen_ >= 0) {
+        licenseOpen_ = -1;
+        UpdateLicenseView();
+        UpdateFooter();
+        FocusLicense();
+        return;
+    }
     ShowPage(licenseReturn_);
 }
 

@@ -210,6 +210,10 @@ public sealed class UiSettings
     /// <summary>page (default): a license page with "I accept" | inline: the first page says that installing accepts
     /// the license and links to it; no extra page or checkbox.</summary>
     public string LicenseStyle { get; set; } = "page";
+    /// <summary>With <see cref="LicenseStyle"/> "inline": the license link opens a list of components with their own licenses
+    /// instead of one text. <see cref="License"/>/<see cref="Licenses"/> stay the accepted text for quiet installs and
+    /// winget. null = no list.</summary>
+    public LicenseListSettings? LicenseList { get; set; }
     /// <summary>Folder with one &lt;language&gt;.json per language (option labels, action names, license, strings).</summary>
     public string Localization { get; set; } = "";
     /// <summary>auto | a built-in language (en-US, zh-CN, zh-TW, ja-JP, ko-KR, de-DE, fr-FR, es-ES, pt-BR, ru-RU, it-IT) |
@@ -227,6 +231,45 @@ public sealed class UiSettings
     public Dictionary<string, Dictionary<string, string>> Strings { get; set; } = [];
     /// <summary>Image (.png, .jpg or .bmp, up to 1 MB; about 4:1, e.g. 960×240) shown at the top of the installer's first page.</summary>
     public string Banner { get; set; } = "";
+    [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
+}
+
+/// <summary>ui.licenseList: licenses shown as grouped lists (like an "Open-source licenses" page); a click opens the text.</summary>
+public sealed class LicenseListSettings
+{
+    public List<LicenseGroup> Groups { get; set; } = [];
+    /// <summary>A short remark under the list (e.g. where the models come from).</summary>
+    public LicenseNote? Note { get; set; }
+    [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
+}
+
+public sealed class LicenseGroup
+{
+    /// <summary>Heading above the group's rows, per language. Empty = none.</summary>
+    public Dictionary<string, string> Title { get; set; } = [];
+    public List<LicenseItem> Items { get; set; } = [];
+    [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
+}
+
+public sealed class LicenseItem
+{
+    /// <summary>Component name (not translated).</summary>
+    public string Name { get; set; } = "";
+    /// <summary>What it is used for, per language, e.g. { "en-US": "runs the models" }.</summary>
+    public Dictionary<string, string> Role { get; set; } = [];
+    /// <summary>Short license name shown at the right of the row, e.g. "MIT".</summary>
+    public string License { get; set; } = "";
+    /// <summary>Copyright or origin line under the name, per language.</summary>
+    public Dictionary<string, string> Credit { get; set; } = [];
+    /// <summary>Plain-text files (relative to the project file or absolute); shown one after another.</summary>
+    public List<string> Files { get; set; } = [];
+    [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
+}
+
+public sealed class LicenseNote
+{
+    public Dictionary<string, string> Title { get; set; } = [];
+    public Dictionary<string, string> Text { get; set; } = [];
     [JsonExtensionData] public Dictionary<string, object>? Extra { get; set; }
 }
 

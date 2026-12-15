@@ -40,6 +40,42 @@
             <Style x:Key="FooterAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
                 <Setter Property="MinWidth" Value="{StaticResource FooterButtonMinWidth}" />
             </Style>
+            <!-- A row of the license list: a full-width button without chrome that fills subtly on hover and press. -->
+            <Style x:Key="LicenseRowStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="12,10" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Top" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <ContentPresenter x:Name="ContentPresenter" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                              CornerRadius="{TemplateBinding CornerRadius}" Content="{TemplateBinding Content}"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="ContentPresenter.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="ContentPresenter.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                            </ContentPresenter>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </Grid.Resources>
 
         <Grid.RowDefinitions>
@@ -204,7 +240,7 @@
 
         <!-- License: outside the scroller so the text can use all of the available height. -->
         <Grid x:Name="LicensePage" Grid.Row="1" Padding="32,8,32,4" RowSpacing="12" Visibility="Collapsed">
-            <!-- Inline style: Esc returns to the first page (Cancel is hidden there, see UpdateFooter). -->
+            <!-- Inline style: Esc goes back one level, text -> list -> first page (Cancel is hidden there, see UpdateFooter). -->
             <Grid.KeyboardAccelerators>
                 <KeyboardAccelerator Key="Escape" Invoked="OnLicenseEscape" />
             </Grid.KeyboardAccelerators>
@@ -216,6 +252,11 @@
             </Grid.RowDefinitions>
             <TextBlock x:Name="LicenseHeading" Style="{StaticResource PageHeadingStyle}" AutomationProperties.HeadingLevel="Level1" />
             <TextBlock x:Name="LicenseSubtitle" Grid.Row="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
+            <!-- ui.licenseList: groups of rows, built in BuildLicenseList; a row opens its text in LicenseText. -->
+            <ScrollViewer x:Name="LicenseListScroller" Grid.Row="2" Padding="0,0,12,0" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                <StackPanel x:Name="LicenseListPanel" XYFocusKeyboardNavigation="Enabled" />
+            </ScrollViewer>
             <TextBox x:Name="LicenseText" Grid.Row="2" MinHeight="120" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                      ScrollViewer.VerticalScrollBarVisibility="Auto" />
             <CheckBox x:Name="LicenseAccept" Grid.Row="3" Checked="OnLicenseChanged" Unchecked="OnLicenseChanged" />
@@ -227,6 +268,9 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <!-- Reading an inline license: its one button, at the left like the page's own way back. -->
+            <Button x:Name="LicenseBackButton" Style="{StaticResource FooterButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Click="OnLicenseBackClick" Visibility="Collapsed" />
             <CheckBox x:Name="LaunchCheck" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" Spacing="4" Margin="-12,0,0,0" VerticalAlignment="Center">
                 <HyperlinkButton x:Name="OpenFolderLink" Click="OnOpenFolderClick" Visibility="Collapsed" />
