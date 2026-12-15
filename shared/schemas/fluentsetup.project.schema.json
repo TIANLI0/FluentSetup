@@ -288,7 +288,7 @@
         "null"
       ],
       "default": null,
-      "description": "Only with ui.licenseStyle \"inline\": the license link of the first page opens a list of components with their licenses, in groups; a click on a row shows that component's text inside the installer. ui.license / ui.licenses stay required: they are the accepted text for quiet installs and winget. null = no list (the link opens ui.license).",
+      "description": "Only with ui.licenseStyle \"inline\" or \"step\": the license link of the first page (inline) or the license step (step) shows a list of components with their licenses, in groups; a click on a row shows that component's text inside the installer. ui.license / ui.licenses stay required: they are the accepted text for quiet installs and winget. null = no list (the link opens ui.license).",
       "required": [
         "groups"
       ],
@@ -2024,10 +2024,11 @@
         "licenseStyle": {
           "enum": [
             "page",
-            "inline"
+            "inline",
+            "step"
           ],
           "default": "page",
-          "description": "How the license is accepted: \"page\" = a license page with an \"I accept\" box before installing; \"inline\" = the first page says \"By installing, you accept the license terms\" with a link to read them (one step less). The license opened from the link is read-only; its one button, \"Back to setup\", is at the left of the bottom bar (Esc does the same)."
+          "description": "How the license is accepted: \"page\" = a license page with an \"I accept\" box before installing; \"inline\" = the first page says \"By installing, you accept the license terms\" with a link to read them (one step less). The license opened from the link is read-only; its one button, \"Back to setup\", is at the left of the bottom bar (Esc does the same); \"step\" = the license is the second step of the install, with no box: Install on that step accepts it (Back is at the left of the bottom bar). Back buttons are at the left of the bottom bar in every style."
         },
         "licenseList": {
           "$ref": "#/$defs/licenseList"

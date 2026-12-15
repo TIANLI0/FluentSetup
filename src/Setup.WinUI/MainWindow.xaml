@@ -2,7 +2,7 @@
 <!--
   Installer window, laid out like the Windows App Installer / Android-app (APK) install dialog:
   one Mica surface, a question as the title, publisher/version lines, the app icon large at the top right,
-  "Launch when ready" at the bottom left and progress shown inline in the bottom bar.
+  "Launch when ready" at the bottom left of the first page and progress shown inline in the bottom bar.
 -->
 <Window
     x:Class="FluentSetupUI.MainWindow"
@@ -242,6 +242,7 @@
         <Grid x:Name="LicensePage" Grid.Row="1" Padding="32,8,32,4" RowSpacing="12" Visibility="Collapsed"
               KeyboardAcceleratorPlacementMode="Hidden">
             <!-- Inline style: Esc goes back one level, text -> list -> first page (Cancel is hidden there, see UpdateFooter).
+                 Step style: Esc on a row's text goes back to the list; on the step itself it is Cancel, as on every page.
                  The placement is hidden: else every row and the text show an "Esc" tooltip, since the key belongs to the page. -->
             <Grid.KeyboardAccelerators>
                 <KeyboardAccelerator Key="Escape" Invoked="OnLicenseEscape" />
@@ -264,15 +265,16 @@
             <CheckBox x:Name="LicenseAccept" Grid.Row="3" Checked="OnLicenseChanged" Unchecked="OnLicenseChanged" />
         </Grid>
 
-        <!-- Bottom bar: "launch when ready" or live progress on the left, actions on the right. -->
+        <!-- Bottom bar: "launch when ready" (first page only), live progress or the way back on the left, actions on the right. -->
         <Grid Grid.Row="2" Padding="32,12,32,24" ColumnSpacing="24">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <!-- Reading an inline license: its one button, at the left like the page's own way back. -->
-            <Button x:Name="LicenseBackButton" Style="{StaticResource FooterButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                    Click="OnLicenseBackClick" Visibility="Collapsed" />
+            <!-- Every back action (Settings, license, "Back to setup", "Back to list") is this one ordinary button at the left;
+                 SecondaryButton at the right is for other actions (Repair). -->
+            <Button x:Name="BackButton" Style="{StaticResource FooterButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Click="OnBackClick" Visibility="Collapsed" />
             <CheckBox x:Name="LaunchCheck" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" Spacing="4" Margin="-12,0,0,0" VerticalAlignment="Center">
                 <HyperlinkButton x:Name="OpenFolderLink" Click="OnOpenFolderClick" Visibility="Collapsed" />

@@ -162,7 +162,7 @@ public static partial class ProjectValidator
         if (!ui.UseSystemAccent && !ColorRegex().IsMatch(ui.AccentColor)) d.Error("FS1303", "ui.accentColor", "Accent colour must look like #0067C0 when the system accent is not used.");
         if (ui.DefaultLanguage != "auto" && !Localization.IsLanguageTag(ui.DefaultLanguage)) d.Error("FS1304", "ui.defaultLanguage", "Default language must be auto or a language tag such as zh-CN.");
         if (ui.LicenseMode is not ("firstInstall" or "always")) d.Error("FS1311", "ui.licenseMode", "Use firstInstall or always.");
-        if (ui.LicenseStyle is not ("page" or "inline")) d.Error("FS1315", "ui.licenseStyle", "Use page or inline.");
+        if (ui.LicenseStyle is not ("page" or "inline" or "step")) d.Error("FS1315", "ui.licenseStyle", "Use page, inline or step.");
         if (!string.IsNullOrEmpty(ui.License))
         {
             var lic = Resolve(projectDirectory, ui.License);
@@ -211,7 +211,7 @@ public static partial class ProjectValidator
     /// <summary>ui.licenseList: rows with a name, a license and at least one readable file; the texts go into the header.</summary>
     private static void ValidateLicenseList(UiSettings ui, LicenseListSettings list, string projectDirectory, DiagnosticBag d)
     {
-        if (ui.LicenseStyle != "inline") d.Warning("FS1319", "ui.licenseList", "The license list is only shown with ui.licenseStyle \"inline\"; it is ignored.");
+        if (ui.LicenseStyle is not ("inline" or "step")) d.Warning("FS1319", "ui.licenseList", "The license list is only shown with ui.licenseStyle inline or step; it is ignored.");
         if (list.Groups.Count == 0) d.Error("FS1329", "ui.licenseList.groups", "The license list has no groups.");
         void Keys(string field, Dictionary<string, string> text)
         {

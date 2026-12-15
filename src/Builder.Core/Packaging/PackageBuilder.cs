@@ -848,7 +848,7 @@ public sealed class PackageBuilder
                 w.WriteEndObject();
                 w.WriteString("licenseMode", p.Ui.LicenseMode);
                 w.WriteString("licenseStyle", p.Ui.LicenseStyle);
-                if (p.Ui.LicenseList is { } list && licenseList is not null && p.Ui.LicenseStyle == "inline") WriteLicenseList(w, list, licenseList);
+                if (p.Ui.LicenseList is { } list && licenseList is not null && p.Ui.LicenseStyle is "inline" or "step") WriteLicenseList(w, list, licenseList);
                 w.WriteString("defaultLanguage", p.Ui.DefaultLanguage);
                 w.WriteStartArray("languages");
                 foreach (var tag in p.Ui.Languages) w.WriteStringValue(tag);

@@ -241,8 +241,18 @@ if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
 $setupExe = Join-Path $work "dist\$appName-$version-Setup.exe"
 if (Add-HeaderInputs $setupExe $inputs) { Write-Host '    (inputs added to the package header by the test: the builder does not write them yet)' -ForegroundColor Yellow }
 
+# The left side of the Back button is in the left third of the window.
+function Test-BackAtLeft($w, [string] $name = 'Back') {
+    $back = if (Test-UiaElement -Root $w -Name $name) { Find-UiaElement -Root $w -Name $name } elseif (Test-UiaElement -Root $w -Name ('&' + $name)) { Find-UiaElement -Root $w -Name ('&' + $name) }
+    $win = $w.Current.BoundingRectangle
+    [bool]($back -and $back.Current.BoundingRectangle.Left -lt ($win.Left + $win.Width / 3))
+}
+
 function Test-Settings($w, [string] $ui, [bool] $firstInstall) {
     Check "${ui}: Settings page" { Find-Any $w @($en.'inputs.title') }
+    # Every back action is an ordinary button at the left edge; "launch when ready" is only on the first page.
+    Check "${ui}: Settings: Back is at the left of the footer" { Test-BackAtLeft $w }
+    Check "${ui}: Settings: no `"launch when ready`" box" { -not (Test-UiaElement -Root $w -Name 'Launch when ready') }
     if ($firstInstall) {
         Check "${ui}: Next disabled while the required address is empty" { (Test-UiaEnabled -Root $w -Name 'Next') -eq $false }
     }
@@ -455,6 +465,49 @@ foreach ($ui in $FrontEnds) {
         Check "${ui}: inline license: Back to list returns to the list" { Find-Any $w @($rowName) }
         Invoke-UiaButton -Root $w -Name $en.'license.backToSetup'
         Check "${ui}: inline license: Back to setup returns to the first page" { Find-Any $w @("Install $appName ${version}?") }
+    } finally {
+        Stop-Tree $setup
+    }
+}
+
+Remove-Existing
+
+# --- ui.licenseStyle "step": the license is the second step, with no accept box (Install accepts it) ---------------
+Write-Host '==> step license' -ForegroundColor Cyan
+$stepProject = $inlineProject | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+$stepProject.ui | Add-Member -NotePropertyName licenseStyle -NotePropertyValue 'step' -Force
+$stepProject.output | Add-Member -NotePropertyName fileName -NotePropertyValue '{AppName}-{Version}-step-Setup.exe' -Force
+$stepPath = Join-Path $work 'project-step.json'
+[IO.File]::WriteAllText($stepPath, ($stepProject | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+& $cli build $stepPath | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Packaging (step license) failed' }
+$stepExe = Join-Path $work "dist\$appName-$version-step-Setup.exe"
+foreach ($ui in $FrontEnds) {
+    if ($ui -eq 'winui' -and -not $runtime) { continue }
+    Remove-Existing
+    $setup = Start-Process -FilePath $stepExe -ArgumentList '/ui', $ui, '/lang', 'en-US' -PassThru
+    try {
+        $w = Wait-Window $setup $ui
+        Check "${ui}: step license: the first page offers Next and has no license sentence" { (Test-UiaElement -Root $w -Name 'Next') -and -not (Find-Containing $w @($en.'license.inlineLink')) }
+        Check "${ui}: step license: no Back on the first page" { -not (Test-UiaElement -Root $w -Name 'Back') }
+        Invoke-UiaButton -Root $w -Name 'Next'
+        $rowName = 'DemoComponent ' + [char]0x2014 + ' demo, MIT'
+        $rowSubtitle = 'MIT ' + [char]0x00B7 + ' demo'
+        Check "${ui}: step license: the list is shown (group title and row)" { (Find-Any $w @('Components')) -and (Find-Any $w @($rowName)) }
+        Check "${ui}: step license: no accept box" { -not (Test-UiaElement -Root $w -Name $en.'license.accept') -and -not (Test-UiaElement -Root $w -Name ('&' + $en.'license.accept')) }
+        Check "${ui}: step license: Install is enabled and Cancel is there" { ((Test-UiaEnabled -Root $w -Name 'Install') -or (Test-UiaEnabled -Root $w -Name '&Install')) -and (Test-UiaElement -Root $w -Name 'Cancel') }
+        Check "${ui}: step license: Back is at the left of the footer" { Test-BackAtLeft $w }
+        Check "${ui}: step license: no `"launch when ready`" box" { -not (Test-UiaElement -Root $w -Name 'Launch when ready') }
+        Invoke-UiaButton -Root $w -Name $rowName
+        Check "${ui}: step license: a row opens its text (heading and subtitle)" { (Find-Any $w @('DemoComponent')) -and (Find-Any $w @($rowSubtitle)) }
+        Check "${ui}: step license: on the text the only button is Back to list" {
+            (Test-UiaElement -Root $w -Name $en.'license.backToList') -and -not (Test-UiaElement -Root $w -Name 'Install') -and -not (Test-UiaElement -Root $w -Name 'Cancel')
+        }
+        Check "${ui}: step license: Back to list is at the left of the footer" { Test-BackAtLeft $w $en.'license.backToList' }
+        Invoke-UiaButton -Root $w -Name $en.'license.backToList'
+        Check "${ui}: step license: Back to list returns to the list" { Find-Any $w @($rowName) }
+        Invoke-UiaButton -Root $w -Name 'Back'
+        Check "${ui}: step license: Back returns to the first page" { (Find-Any $w @("Install $appName ${version}?")) -and (Test-UiaElement -Root $w -Name 'Next') }
     } finally {
         Stop-Tree $setup
     }

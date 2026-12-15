@@ -846,6 +846,7 @@ bool MainWindow::HasOptions() const {
 
 bool MainWindow::ShowsLicense() const { return IsInstall() && !Hello()["ui"]["licenseText"].asString().empty(); }
 bool MainWindow::LicenseInline() const { return ShowsLicense() && Hello()["ui"]["licenseStyle"].asString() == "inline"; }
+bool MainWindow::LicenseStep() const { return ShowsLicense() && Hello()["ui"]["licenseStyle"].asString() == "step"; }
 bool MainWindow::LaunchOffered() const { return IsInstall() && Hello()["options"]["launchAfter"]["visible"].asBool(); }
 bool MainWindow::HasInputsPage() const { return Hello()["inputsPage"].asBool() && !inputs_.empty(); }
 bool MainWindow::NeedsElevation() const { return scope_ == L"machine" && !Hello()["elevated"].asBool(); }
@@ -916,7 +917,7 @@ void MainWindow::ShowPage(Page page, bool keepFocus) {
         if (first.text) first.text.Focus(FocusState::Programmatic);
         else if (first.password) first.password.Focus(FocusState::Programmatic);
         else if (first.combo) first.combo.Focus(FocusState::Programmatic);
-    } else if (ReadingLicense()) {
+    } else if (LicenseReadOnly()) {
         FocusLicense();
     } else if (PrimaryButton().Visibility() == Visibility::Visible && PrimaryButton().IsEnabled()) {
         PrimaryButton().Focus(FocusState::Programmatic);
@@ -927,14 +928,13 @@ void MainWindow::ShowPage(Page page, bool keepFocus) {
 
 void MainWindow::UpdateFooter() {
     const bool blocked = Hello()["existing"]["blocked"].asBool();
-    bool secondaryVisible = false, primaryVisible = true, primaryEnabled = true, shield = false;
-    std::wstring secondary, primary, cancel = Str("button.cancel");
-    const bool beforeStart = page_ == Page::Welcome || page_ == Page::Inputs || page_ == Page::License;
+    bool secondaryVisible = false, backVisible = false, primaryVisible = true, primaryEnabled = true, shield = false;
+    std::wstring secondary, back = Str("button.back"), primary, cancel = Str("button.cancel");
 
     switch (page_) {
         case Page::Welcome: {  // options are on this page; "Change" picks the folder
             const bool more = HasInputsPage() || LicensePageInFlow();
-            secondaryVisible = CanRepair();  // "Change <App>": Repair next to Change
+            secondaryVisible = CanRepair();  // "Change <App>": Repair next to Change (not a back action: stays at the right)
             secondary = Str("modify.repair");
             primary = more ? Str("button.next") : PrimaryVerb();
             shield = !more && NeedsElevation();
@@ -942,19 +942,20 @@ void MainWindow::UpdateFooter() {
             break;
         }
         case Page::Inputs:
-            secondaryVisible = true;
-            secondary = Str("button.back");
+            backVisible = true;
             primary = LicensePageInFlow() ? Str("button.next") : PrimaryVerb();
             shield = !LicensePageInFlow() && NeedsElevation();
             primaryEnabled = InputsValid() && pathOk_ && !pathDirty_;
             break;
         case Page::License:
-            secondaryVisible = !ReadingLicense();  // reading: LicenseBackButton is the only button
-            secondary = Str("button.back");
-            primaryVisible = !ReadingLicense();
+            // Reading (inline style, or a row's text): the back button is the only one, so it is clear it closes the text.
+            backVisible = true;
+            if (LicenseRowOpen()) back = Str("license.backToList");
+            else if (ReadingLicense()) back = Str("license.backToSetup");
+            primaryVisible = !LicenseReadOnly();
             primary = PrimaryVerb();
             shield = NeedsElevation();
-            primaryEnabled = (LicenseInline() || LicenseAccept().IsChecked().Value()) && pathOk_ && !pathDirty_ &&
+            primaryEnabled = (!LicenseNeedsAccept() || LicenseAccept().IsChecked().Value()) && pathOk_ && !pathDirty_ &&
                              (!HasInputsPage() || InputsValid());
             break;
         case Page::Progress:
@@ -973,13 +974,14 @@ void MainWindow::UpdateFooter() {
             }
             break;
     }
-    SetVisible(LaunchCheck(), beforeStart && LaunchOffered() && !ReadingLicense());
+    // The checkbox shares the left of the bar with the back button: it is only for the first page (its value is kept).
+    SetVisible(LaunchCheck(), page_ == Page::Welcome && LaunchOffered());
     SetVisible(ProgressPanel(), page_ == Page::Progress);
     SetVisible(SecondaryButton(), secondaryVisible);
-    // Reading an inline license: one ordinary button at the left, "Back to list" on a row's text, else "Back to setup".
-    SetVisible(LicenseBackButton(), ReadingLicense());
-    LicenseBackButton().Content(box_value(Str(LicenseListOn() && licenseOpen_ >= 0 ? "license.backToList" : "license.backToSetup")));
-    SetVisible(CancelButton(), !ReadingLicense());
+    // Every back action is one ordinary button at the left.
+    SetVisible(BackButton(), backVisible);
+    BackButton().Content(box_value(back));
+    SetVisible(CancelButton(), !LicenseReadOnly());
     SecondaryButton().Content(box_value(secondary));
     SetVisible(PrimaryButton(), primaryVisible);
     PrimaryText().Text(primary);
@@ -994,12 +996,12 @@ void MainWindow::OnPrimaryClick(IInspectable const&, RoutedEventArgs const&) {
     switch (page_) {
         case Page::Welcome:
             if (HasInputsPage()) ShowPage(Page::Inputs);
-            else if (LicensePageInFlow()) ShowPage(Page::License);
+            else if (LicensePageInFlow()) EnterLicense();
             else StartInstall();
             break;
         case Page::Inputs:
             if (!InputsValid()) break;
-            if (LicensePageInFlow()) ShowPage(Page::License);
+            if (LicensePageInFlow()) EnterLicense();
             else StartInstall();
             break;
         case Page::License: StartInstall(); break;
@@ -1015,18 +1017,18 @@ void MainWindow::OnPrimaryClick(IInspectable const&, RoutedEventArgs const&) {
     }
 }
 
+// The secondary button is for actions that are not a way back: Repair on the first page of "Change".
 void MainWindow::OnSecondaryClick(IInspectable const&, RoutedEventArgs const&) {
+    if (page_ == Page::Welcome && CanRepair()) StartRepair();
+}
+
+void MainWindow::OnBackClick(IInspectable const&, RoutedEventArgs const&) {
     switch (page_) {
-        case Page::Welcome:
-            if (CanRepair()) StartRepair();
-            break;
         case Page::Inputs: ShowPage(Page::Welcome); break;
-        case Page::License: ShowPage(HasInputsPage() ? Page::Inputs : Page::Welcome); break;
+        case Page::License: LicenseBack(); break;
         default: break;
     }
 }
-
-void MainWindow::OnLicenseBackClick(IInspectable const&, RoutedEventArgs const&) { LicenseBack(); }
 
 void MainWindow::OnCancelClick(IInspectable const&, RoutedEventArgs const&) { RequestClose(); }
 
@@ -1481,13 +1483,15 @@ void MainWindow::OnScopeChanged(IInspectable const&, SelectionChangedEventArgs c
 void MainWindow::OnLicenseChanged(IInspectable const&, RoutedEventArgs const&) { UpdateFooter(); }
 
 void MainWindow::OnLicenseEscape(Xaml::Input::KeyboardAccelerator const&, Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args) {
-    if (!ReadingLicense()) return;  // license page in the flow: Esc is Cancel, as everywhere else
+    // Reading (inline style, or a row's text): Esc goes back one level. On a license page in the flow (page style, or the
+    // list / the text of the step style) Esc is Cancel, as everywhere else.
+    if (!LicenseReadOnly()) return;
     args.Handled(true);
     LicenseBack();
 }
 
 bool MainWindow::LicenseListOn() const {
-    if (!LicenseInline()) return false;
+    if (!LicenseInline() && !LicenseStep()) return false;
     for (const auto& group : Hello()["ui"]["licenseList"]["groups"].array()) {
         if (!group["items"].array().empty()) return true;
     }
@@ -1630,17 +1634,17 @@ void MainWindow::BuildLicenseList() {
     if (focused >= 0 && static_cast<size_t>(focused) < licenseRows_.size()) licenseRows_[static_cast<size_t>(focused)].Focus(FocusState::Programmatic);
 }
 
-// What the license page shows: the list (inline style with ui.licenseList), the text of the opened row, or the one license.
+// What the license page shows: the list (with ui.licenseList), the text of the opened row, or the one license.
 void MainWindow::UpdateLicenseView() {
     const bool list = LicenseListOn();
     if (!list || !LicenseItemAt(licenseOpen_)) licenseOpen_ = -1;  // a language switch can change the rows
     const bool showList = list && licenseOpen_ < 0;
     SetVisible(LicenseListScroller(), showList);
     SetVisible(LicenseText(), !showList);
-    // Inline style: the page is only for reading; installing from the first page accepts it.
-    SetVisible(LicenseAccept(), !LicenseInline());
+    // Only the page style has the box: inline and step accept the license by installing.
+    SetVisible(LicenseAccept(), LicenseNeedsAccept());
 
-    std::wstring heading = Str("license.title"), subtitle = Str(LicenseInline() ? "license.inlineSubtitle" : "license.subtitle");
+    std::wstring heading = Str("license.title"), subtitle = Str(LicenseNeedsAccept() ? "license.subtitle" : "license.inlineSubtitle");
     if (const Value* item = LicenseItemAt(licenseOpen_); list && item) {
         heading = (*item)["name"].asWide();
         subtitle = (*item)["license"].asWide();
@@ -1675,8 +1679,14 @@ void MainWindow::FocusLicense() {
         licenseRows_[row].Focus(FocusState::Programmatic);
         licenseRows_[row].StartBringIntoView();
     } else {
-        LicenseBackButton().Focus(FocusState::Programmatic);
+        BackButton().Focus(FocusState::Programmatic);
     }
+}
+
+void MainWindow::EnterLicense() {
+    licenseOpen_ = -1;
+    licenseFocusRow_ = 0;
+    ShowPage(Page::License);
 }
 
 void MainWindow::LicenseBack() {
@@ -1687,7 +1697,7 @@ void MainWindow::LicenseBack() {
         FocusLicense();
         return;
     }
-    ShowPage(licenseReturn_);
+    ShowPage(LicenseInline() ? licenseReturn_ : HasInputsPage() ? Page::Inputs : Page::Welcome);
 }
 
 void MainWindow::OnBrowseClick(IInspectable const&, RoutedEventArgs const&) {

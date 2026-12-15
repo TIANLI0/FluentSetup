@@ -78,6 +78,7 @@ public static class PreviewLauncher
                 ["theme"] = p.Ui.Theme, ["backdrop"] = p.Ui.Backdrop, ["useSystemAccent"] = p.Ui.UseSystemAccent, ["accentColor"] = p.Ui.AccentColor,
                 ["title"] = p.Ui.Title, ["welcomeText"] = p.Ui.WelcomeText, ["finishText"] = p.Ui.FinishText,
                 ["licenseText"] = uninstall || scenario == "upgrade" ? "" : license,
+                ["licenseStyle"] = p.Ui.LicenseStyle,
             },
             ["options"] = new JsonObject
             {

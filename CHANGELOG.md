@@ -17,12 +17,17 @@ release workflow publishes the section of the pushed tag as the release notes.
   longest language name, its label is the string `label.language` (translated, and overridable in `ui.strings`), and
   switching the language changes the texts of the existing controls instead of building the page again: nothing
   blinks, and the values, focus and selection stay.
-- License list. With `ui.licenseStyle: "inline"`, the new project property `ui.licenseList` makes the license link
-  open components in groups (name and role, credit, short license name) like the Licenses page of an app; a click on
+- `ui.licenseStyle: "step"`: the license is the second step of a first install (after the settings page, if any). The
+  first page offers **Next** and has no "By installing" sentence; the step shows the license, or the license list,
+  with **Back** at the left and **Install** and **Cancel** at the right, and no accept box: Install accepts the
+  license. On a list row's text, **Back to list** is the only button (Esc does the same); on the step itself Esc is
+  Cancel. The Builder offers it in the license style box. Quiet installs are unchanged.
+- License list. With `ui.licenseStyle: "inline"` or `"step"`, the new project property `ui.licenseList` makes the
+  license link (or the step) show components in groups (name and role, credit, short license name) like the Licenses page of an app; a click on
   a row, or Enter, shows that component's license text inside the installer, and **Back to list** (new string
   `license.backToList`) or Esc returns. Rows come from files, with texts per language, and an optional note under the
   list; `ui.license` / `ui.licenses` stay the accepted text for quiet installs and winget. Both interfaces show it. New
-  diagnostics FS1319 (list without the inline style), FS1329–FS1335 (empty groups, missing name or license, no files,
+  diagnostics FS1319 (list with the page style), FS1329–FS1335 (empty groups, missing name or license, no files,
   file not found or too large, list too large, a text key that is not a language tag).
 
 ### Changed
@@ -32,6 +37,11 @@ release workflow publishes the section of the pushed tag as the release notes.
   bottom bar; Install, Cancel and "launch when ready" are not shown there, so the button cannot be taken for leaving
   the installer. The sentence with the link on the first page uses the body text of the page instead of the smaller
   grey caption.
+- A back button is at the left edge of the bottom bar on every page, in every license style (Settings **Back**, the
+  license page's **Back**, **Back to setup**, **Back to list**), in both interfaces. Buttons that are not a way back,
+  such as **Repair** when changing an installed app, stay at the right.
+- "Launch when ready" is shown on the first page only, where it no longer shares the left of the bottom bar with a back
+  button. Its choice is kept and used by the install.
 
 ## [1.6.1] - 2026-12-01
 

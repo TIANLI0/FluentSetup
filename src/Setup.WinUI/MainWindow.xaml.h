@@ -30,7 +30,7 @@ struct MainWindow : MainWindowT<MainWindow> {
     void OnLicenseChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
     void OnLicenseEscape(winrt::Microsoft::UI::Xaml::Input::KeyboardAccelerator const&,
                          winrt::Microsoft::UI::Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args);
-    void OnLicenseBackClick(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnBackClick(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
 
 private:
     // One field of the Settings page. `ok` is the bootstrapper's verdict for the value shown (false while a check of a
@@ -83,21 +83,32 @@ private:
     [[nodiscard]] bool ShowsLicense() const;
     // ui.licenseStyle "inline": no license page in the flow; the first page links to the license instead.
     [[nodiscard]] bool LicenseInline() const;
-    // A license page the flow goes through ("page" style) before the install starts.
+    // ui.licenseStyle "step": the license is the second step of the install, without an accept box (Install accepts it).
+    [[nodiscard]] bool LicenseStep() const;
+    // A license page the flow goes through ("page" and "step" styles) before the install starts.
     [[nodiscard]] bool LicensePageInFlow() const { return ShowsLicense() && !LicenseInline(); }
+    // Only the "page" style has the "I accept" box.
+    [[nodiscard]] bool LicenseNeedsAccept() const { return LicensePageInFlow() && !LicenseStep(); }
     // Inline style, license page: only for reading. One button at the left of the bottom bar ("Back to setup", or "Back
-    // to list" on a row's text); Install, Cancel and "launch when ready" are hidden there so it is clear the button
-    // closes the text, not the installer.
+    // to list" on a row's text); Install and Cancel are hidden there so it is clear the button closes the text, not the
+    // installer.
     [[nodiscard]] bool ReadingLicense() const { return page_ == Page::License && LicenseInline(); }
     // ui.licenseList: the license page shows rows grouped like a list of open-source licenses; a row opens its text.
     [[nodiscard]] bool LicenseListOn() const;
+    // A row's text is shown (inline or step style). Back to list is the only button there; Esc goes back to the list.
+    [[nodiscard]] bool LicenseRowOpen() const { return page_ == Page::License && LicenseListOn() && licenseOpen_ >= 0; }
+    // Install and Cancel are not offered: the page is only for reading.
+    [[nodiscard]] bool LicenseReadOnly() const { return ReadingLicense() || LicenseRowOpen(); }
     [[nodiscard]] const fsetup::json::Value* LicenseItemAt(int index) const;  // rows are numbered across the groups
     void BuildLicenseList();
     void OpenLicenseRow(int index);
     // Heading, subtitle and text of the license page for what it shows: the list, one row's text, or the license.
     void UpdateLicenseView();
     void FocusLicense();
-    // Back one level: a row's text -> the list -> the page the license was opened from.
+    // Enters the license step ("page" and "step" styles) from the page before it.
+    void EnterLicense();
+    // Back one level: a row's text -> the list -> the page the license was opened from (inline) or the page before the
+    // license in the flow.
     void LicenseBack();
     void BuildLinks();
     // Puts the link buttons into rows that fit `width` (WinUI has no wrap panel).

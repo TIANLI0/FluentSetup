@@ -208,9 +208,10 @@ public sealed class UiSettings
     /// <summary>firstInstall (default) | always: also before upgrades and reinstalls.</summary>
     public string LicenseMode { get; set; } = "firstInstall";
     /// <summary>page (default): a license page with "I accept" | inline: the first page says that installing accepts
-    /// the license and links to it; no extra page or checkbox.</summary>
+    /// the license and links to it; no extra page or checkbox | step: the license is the second step of the install
+    /// (no checkbox: Install on that step accepts it).</summary>
     public string LicenseStyle { get; set; } = "page";
-    /// <summary>With <see cref="LicenseStyle"/> "inline": the license link opens a list of components with their own licenses
+    /// <summary>With <see cref="LicenseStyle"/> "inline" or "step": the license (link or step) shows a list of components with their own licenses
     /// instead of one text. <see cref="License"/>/<see cref="Licenses"/> stay the accepted text for quiet installs and
     /// winget. null = no list.</summary>
     public LicenseListSettings? LicenseList { get; set; }

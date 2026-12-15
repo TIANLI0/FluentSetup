@@ -15,7 +15,7 @@ namespace FluentSetup.Builder.ViewModels;
 public sealed partial class MainViewModel
 {
     private static readonly string[] LicenseModes = ["firstInstall", "always"];
-    private static readonly string[] LicenseStyles = ["page", "inline"];
+    private static readonly string[] LicenseStyles = ["page", "inline", "step"];
     /// <summary>"" (not required) and the .NET Framework versions the installer can detect.</summary>
     public static readonly string[] NetFrameworkVersions = ["", .. ExtensionValidator.KnownNetFrameworkVersions];
 

@@ -210,13 +210,22 @@ private:
     bool ShowsLicense() const { return IsInstall() && !hello_["ui"]["licenseText"].asString().empty(); }
     // ui.licenseStyle "inline": the first page links to the license; there is no license page in the flow.
     bool LicenseInline() const { return ShowsLicense() && hello_["ui"]["licenseStyle"].asString() == "inline"; }
+    // ui.licenseStyle "step": the license is the second step of the install, without an accept box (Install accepts it).
+    bool LicenseStep() const { return ShowsLicense() && hello_["ui"]["licenseStyle"].asString() == "step"; }
+    // A license page the flow goes through ("page" and "step" styles) before the install starts.
     bool LicensePageInFlow() const { return ShowsLicense() && !LicenseInline(); }
+    // Only the "page" style has the "I accept" box.
+    bool LicenseNeedsAccept() const { return LicensePageInFlow() && !LicenseStep(); }
     // Inline style, license page: only for reading. One button at the left of the bottom bar ("Back to setup", or "Back
-    // to list" on a row's text); Install, Cancel and "launch when ready" are hidden there so it is clear the button
-    // closes the text, not the installer.
+    // to list" on a row's text); Install and Cancel are hidden there so it is clear the button closes the text, not the
+    // installer.
     bool ReadingLicense() const { return page_ == Page::License && LicenseInline(); }
     // ui.licenseList: the license page shows grouped rows; a row opens its text.
-    bool LicenseListOn() const { return LicenseInline() && !licenseRows_.empty(); }
+    bool LicenseListOn() const { return (LicenseInline() || LicenseStep()) && !licenseRows_.empty(); }
+    // A row's text is shown (inline or step style): "Back to list" is the only button, Esc goes back to the list.
+    bool LicenseRowOpen() const { return page_ == Page::License && LicenseListOn() && licenseOpen_ >= 0; }
+    // Install and Cancel are not offered: the page is only for reading.
+    bool LicenseReadOnly() const { return ReadingLicense() || LicenseRowOpen(); }
     bool LicenseSelectable(int i) const { return i >= 0 && static_cast<size_t>(i) < licenseRows_.size() && !licenseRows_[static_cast<size_t>(i)].title; }
     int NextLicenseRow(int from, int dir) const;  // the next row that is not a group title, or -1
     const LicenseRow* OpenedLicenseRow() const { return LicenseListOn() && LicenseSelectable(licenseOpen_) ? &licenseRows_[static_cast<size_t>(licenseOpen_)] : nullptr; }
@@ -228,7 +237,9 @@ private:
     void UpdateLicenseView();
     void OpenLicenseRow(int index);
     void FocusLicense();
-    void LicenseBack();  // back one level: a row's text -> the list -> the page the license was opened from
+    void EnterLicense();  // the license step ("page" and "step" styles), from the page before it
+    // Back one level: a row's text -> the list -> the page the license was opened from (inline) or the page before it.
+    void LicenseBack();
     void SelectLicenseRow(int row);         // selects a component and scrolls it, with its group title, into view
     void MoveLicenseSelection(WPARAM key);  // arrow keys, Home, End, Page Up/Down: group titles are skipped
     int LicenseRowAt(POINT pt) const;       // the component under a point of the list, or -1
@@ -278,6 +289,7 @@ private:
     std::wstring scope_, installDir_, logPath_, baseInfo_;
     std::string variant_;
     uint64_t requiredBytes_ = 0, freeBytes_ = 0;
+    bool secondaryBack_ = false;  // kSecondary is a back action: an ordinary button at the left edge, else at the right
     bool pathOk_ = true, userPickedPath_ = false;
     bool cancellable_ = true, cancelRequested_ = false, retryable_ = true, canLaunch_ = false;
     std::wstring statusGlyph_;
@@ -826,21 +838,20 @@ void Window::ShowPage(Page p, bool keepFocus) {
     Show(kLList, listShown);
     Show(kLNote, listShown && ::GetWindowTextLengthW(Ctl(kLNote)) > 0);
     Show(kLText, license && !listShown);
-    Show(kLAccept, license && !LicenseInline());
+    Show(kLAccept, license && LicenseNeedsAccept());
     for (int id : {kIHeading, kISub, kIPanel}) Show(id, inputs);
 
     UpdateFooter();
     ::InvalidateRect(hwnd_, nullptr, TRUE);
     if (keepFocus) return;
     if (inputs && !Inputs().empty()) ::SetFocus(InputCtl(0, kInputControl));
-    else if (ReadingLicense()) FocusLicense();
+    else if (LicenseReadOnly()) FocusLicense();
     else ::SetFocus(Visible(IDOK) && ::IsWindowEnabled(Ctl(IDOK)) ? Ctl(IDOK) : Ctl(IDCANCEL));
 }
 
 void Window::UpdateFooter() {
     const bool blocked = hello_["existing"]["blocked"].asBool();
-    const bool beforeStart = page_ == Page::Welcome || page_ == Page::Inputs || page_ == Page::License;
-    bool secondary = false, primary = true, primaryEnabled = true, shield = false;
+    bool secondary = false, back = false, primary = true, primaryEnabled = true, shield = false;
     std::wstring secondaryText, primaryText, cancelText = S("button.cancel");
     switch (page_) {
         case Page::Welcome: {
@@ -854,19 +865,19 @@ void Window::UpdateFooter() {
             break;
         }
         case Page::Inputs:
-            secondary = true;
+            secondary = back = true;
             secondaryText = S("button.back");
             primaryText = LicensePageInFlow() ? S("button.next") : PrimaryVerb();
             shield = !LicensePageInFlow() && NeedsElevation();
             primaryEnabled = InputsValid() && pathOk_;
             break;
         case Page::License:
-            secondary = true;
-            secondaryText = S(!ReadingLicense() ? "button.back" : LicenseListOn() && licenseOpen_ >= 0 ? "license.backToList" : "license.backToSetup");
-            primary = !ReadingLicense();
+            secondary = back = true;
+            secondaryText = S(LicenseRowOpen() ? "license.backToList" : ReadingLicense() ? "license.backToSetup" : "button.back");
+            primary = !LicenseReadOnly();
             primaryText = PrimaryVerb();
             shield = NeedsElevation();
-            primaryEnabled = (LicenseInline() || Checked(kLAccept)) && pathOk_ && (!HasInputsPage() || InputsValid());
+            primaryEnabled = (!LicenseNeedsAccept() || Checked(kLAccept)) && pathOk_ && (!HasInputsPage() || InputsValid());
             break;
         case Page::Progress:
             primary = false;
@@ -877,15 +888,17 @@ void Window::UpdateFooter() {
             primaryText = result_ == ResultKind::Success ? S("button.launch") : S("button.retry");
             break;
     }
-    Show(kLaunch, beforeStart && LaunchOffered() && !ReadingLicense());
+    // The checkbox shares the left of the bar with the back button: it is only for the first page (its value is kept).
+    Show(kLaunch, page_ == Page::Welcome && LaunchOffered());
     for (int id : {kPStage, kPPercent, kPBar, kPDetail}) Show(id, page_ == Page::Progress);
+    secondaryBack_ = back;
     Show(kSecondary, secondary);
     SetText(kSecondary, secondaryText);
     Show(IDOK, primary);
     SetText(IDOK, primaryText);
     ::EnableWindow(Ctl(IDOK), primaryEnabled);
     Button_SetElevationRequiredState(Ctl(IDOK), shield);
-    Show(IDCANCEL, !ReadingLicense());
+    Show(IDCANCEL, !LicenseReadOnly());
     SetText(IDCANCEL, cancelText);
     ::EnableWindow(Ctl(IDCANCEL), page_ != Page::Progress || (cancellable_ && !cancelRequested_));
     Layout();
@@ -1061,7 +1074,7 @@ void Window::Layout() {
             } else {
                 stack(kLList, 0, width, std::max(Px(120), footerTop - y));
             }
-            stack(kLText, Px(12), width, std::max(Px(120), footerTop - y - Px(12) - Px(22)));
+            stack(kLText, Px(12), width, std::max(Px(120), footerTop - y - (Visible(kLAccept) ? Px(12) + Px(22) : 0)));
             stack(kLAccept, 0, width, Px(22));
             break;
         }
@@ -1084,11 +1097,12 @@ void Window::Layout() {
         Button_GetIdealSize(Ctl(id), &ideal);
         return std::max(Px(96), static_cast<int>(ideal.cx) + Px(24));
     };
-    // Reading an inline license: its one button is at the left edge.
-    if (ReadingLicense()) place(kSecondary, left, footerY, buttonWidth(kSecondary), buttonH);
+    // A back action is an ordinary button at the left edge; other secondary actions (Repair) stay at the right.
+    const bool backAtLeft = secondaryBack_ && Visible(kSecondary);
+    if (backAtLeft) place(kSecondary, left, footerY, buttonWidth(kSecondary), buttonH);
     int x = right;
     for (int id : {static_cast<int>(IDCANCEL), static_cast<int>(IDOK), static_cast<int>(kSecondary)}) {
-        if (!Visible(id) || (ReadingLicense() && id == kSecondary)) continue;
+        if (!Visible(id) || (backAtLeft && id == kSecondary)) continue;
         const int w = buttonWidth(id);
         x -= w;
         place(id, x, footerY, w, buttonH);
@@ -1221,7 +1235,7 @@ int Window::FontHeight(HFONT font) const {
 void Window::FillLicenseList() {
     licenseRows_.clear();
     std::wstring note;
-    if (LicenseInline()) {
+    if (LicenseInline() || LicenseStep()) {
         const Value& list = hello_["ui"]["licenseList"];
         const auto& groups = list["groups"].array();
         bool firstGroup = true;
@@ -1304,7 +1318,7 @@ int Window::NextLicenseRow(int from, int dir) const {
 // What the license page shows: the one license, or (with ui.licenseList) the text of the row that was opened.
 void Window::UpdateLicenseView() {
     if (!LicenseSelectable(licenseOpen_)) licenseOpen_ = -1;  // a language switch can change the rows
-    std::wstring heading = S("license.title"), subtitle = S(LicenseInline() ? "license.inlineSubtitle" : "license.subtitle");
+    std::wstring heading = S("license.title"), subtitle = S(LicenseNeedsAccept() ? "license.subtitle" : "license.inlineSubtitle");
     if (const LicenseRow* row = OpenedLicenseRow()) {
         heading = row->name;
         subtitle = row->license;
@@ -1334,12 +1348,18 @@ void Window::FocusLicense() {
     }
 }
 
+void Window::EnterLicense() {
+    licenseOpen_ = licenseFocusRow_ = -1;
+    ShowPage(Page::License);
+}
+
 void Window::LicenseBack() {
     if (LicenseListOn() && licenseOpen_ >= 0) {
         licenseOpen_ = -1;
         ShowPage(Page::License);
+        FocusLicense();  // the step style does not focus the list when it is shown: back from a text goes to its row
     } else {
-        ShowPage(licenseReturn_);
+        ShowPage(LicenseInline() ? licenseReturn_ : HasInputsPage() ? Page::Inputs : Page::Welcome);
     }
 }
 
@@ -1513,6 +1533,9 @@ LRESULT CALLBACK Window::ListProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, 
             if (msg && msg->message == WM_KEYDOWN && msg->wParam == VK_RETURN) code |= DLGC_WANTMESSAGE;  // else the dialog manager presses the default button
             return code;
         }
+        case WM_SETFOCUS:  // reached with Tab (the step style): the list gets its first component selected
+            if (::SendMessageW(h, LB_GETCURSEL, 0, 0) < 0) win->SelectLicenseRow(win->NextLicenseRow(-1, 1));
+            break;
         case WM_CHAR: return 0;  // no type-ahead: it would select the group titles
         case WM_KEYDOWN:
             switch (w) {
@@ -1580,12 +1603,12 @@ void Window::OnPrimary() {
     switch (page_) {
         case Page::Welcome:
             if (HasInputsPage()) ShowPage(Page::Inputs);
-            else if (LicensePageInFlow()) ShowPage(Page::License);
+            else if (LicensePageInFlow()) EnterLicense();
             else StartInstall();
             break;
         case Page::Inputs:
             if (!InputsValid()) break;
-            if (LicensePageInFlow()) ShowPage(Page::License);
+            if (LicensePageInFlow()) EnterLicense();
             else StartInstall();
             break;
         case Page::License: StartInstall(); break;
@@ -1607,10 +1630,7 @@ void Window::OnSecondary() {
             if (CanRepair()) StartRepair();
             break;
         case Page::Inputs: ShowPage(Page::Welcome); break;
-        case Page::License:
-            if (LicenseInline()) LicenseBack();
-            else ShowPage(HasInputsPage() ? Page::Inputs : Page::Welcome);
-            break;
+        case Page::License: LicenseBack(); break;
         default: break;
     }
 }
@@ -2317,7 +2337,9 @@ LRESULT Window::Handle(UINT m, WPARAM w, LPARAM l) {
             return MAKELRESULT(IDOK, DC_HASDEFID);
         case WM_COMMAND: {
             const int id = LOWORD(w), code = HIWORD(w);
-            if (ReadingLicense() && id == IDCANCEL) OnSecondary();  // Esc: back one level, not "close the installer"
+            // Esc while only reading (inline license, a row's text): back one level, not "close the installer". On the
+            // step's list or text it is Cancel, as on every page.
+            if (LicenseReadOnly() && id == IDCANCEL) OnSecondary();
             else if (id == IDOK && Visible(IDOK) && ::IsWindowEnabled(Ctl(IDOK))) OnPrimary();
             else if (id == IDCANCEL) RequestClose();
             else if (id == kSecondary) OnSecondary();

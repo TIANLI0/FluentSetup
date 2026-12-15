@@ -955,7 +955,7 @@ MyApp*.dll</value></data>
   <data name="AppLinkLabelBox.Header" xml:space="preserve"><value>各语言的标签（en-US = 文本；留空 = 网站名称）</value></data>
   <data name="AppLinkLabelBox.PlaceholderText" xml:space="preserve"><value>en-US = Community</value></data>
   <data name="AppearanceLicenseStyleTitle.Text" xml:space="preserve"><value>接受许可协议的方式</value></data>
-  <data name="AppearanceLicenseStyleDescription.Text" xml:space="preserve"><value>单独的许可协议页，或在第一页显示一行带链接的说明。</value></data>
+  <data name="AppearanceLicenseStyleDescription.Text" xml:space="preserve"><value>单独的许可协议页、在第一页显示一行带链接的说明，或把许可协议作为第二步。</value></data>
   <data name="AppearanceLicenseStyleCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>接受许可协议的方式</value></data>
   <data name="AppearanceLanguagePickerTitle.Text" xml:space="preserve"><value>语言选择器</value></data>
   <data name="AppearanceLanguagePickerDescription.Text" xml:space="preserve"><value>允许用户在第一页更改安装程序语言。下方列表限定可选语言（每行一个标记）；留空 = 所有内置语言以及安装包带有字符串的语言。</value></data>
@@ -963,6 +963,7 @@ MyApp*.dll</value></data>
   <data name="AppearanceLanguagesBox.Header" xml:space="preserve"><value>可选语言（每行一个标记：en-US、ru-RU）</value></data>
   <data name="LicenseStylePage.Content" xml:space="preserve"><value>许可协议页，带“我接受”复选框</value></data>
   <data name="LicenseStyleInline.Content" xml:space="preserve"><value>一步完成：在第一页显示“安装即表示你接受许可条款”</value></data>
+  <data name="LicenseStyleStep.Content" xml:space="preserve"><value>许可协议作为第二步，不带复选框（点击“安装”即表示接受）</value></data>
   <data name="BuildRunSetup.Content" xml:space="preserve"><value>运行安装程序</value></data>
   <data name="BuildInspect.Content" xml:space="preserve"><value>检查</value></data>
   <data name="Build_RunSetupErrorTitle" xml:space="preserve"><value>无法启动安装程序</value></data>
@@ -1254,7 +1255,7 @@ MyApp*.dll</value></data>
   <data name="Diag_FS1303_85bf3d73" xml:space="preserve"><value>不使用系统主题色时，主题色必须形如 #0067C0。</value></data>
   <data name="Diag_FS1304_caa00382" xml:space="preserve"><value>默认语言必须为 auto 或语言标记，例如 zh-CN。</value></data>
   <data name="Diag_FS1311_fb4a57a7" xml:space="preserve"><value>请使用 firstInstall 或 always。</value></data>
-  <data name="Diag_FS1315_3ebf8175" xml:space="preserve"><value>请使用 page 或 inline。</value></data>
+  <data name="Diag_FS1315_15f44bc7" xml:space="preserve"><value>请使用 page、inline 或 step。</value></data>
   <data name="Diag_FS1316_a1726e54" xml:space="preserve"><value>“{0}”不是语言标记，例如 en-US 或 ru-RU。</value></data>
   <data name="Diag_FS1316_028d68e6" xml:space="preserve"><value>“{0}”不是内置的安装程序语言（{1}），且项目没有它的字符串（ui.strings 或 ui.localization）。</value></data>
   <data name="Diag_FS1317_d6c280f2" xml:space="preserve"><value>“{0}”重复出现。</value></data>

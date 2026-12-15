@@ -50,6 +50,21 @@ public class LicenseListTests
         Assert.DoesNotContain("FS1319", Codes(p, dir, Severity.Error));
     }
 
+    [Theory]
+    [InlineData("page", true, false)]
+    [InlineData("inline", false, false)]
+    [InlineData("step", false, false)]
+    [InlineData("tabs", true, true)]
+    public void TheLicenseStyleIsCheckedAndTheListNeedsInlineOrStep(string style, bool listWarning, bool styleError)
+    {
+        using var dir = new TempDir();
+        var p = Valid(dir);
+        p.Ui.LicenseStyle = style;
+        Assert.Equal(listWarning, Codes(p, dir, Severity.Warning).Contains("FS1319"));
+        Assert.Equal(styleError, Codes(p, dir, Severity.Error).Contains("FS1315"));
+        Assert.Equal(!styleError, Codes(p, dir, Severity.Error).Count == 0);
+    }
+
     [Fact]
     public void EmptyGroupsAndItemsAreReported()
     {
@@ -224,7 +239,16 @@ public class LicenseListTests
         Assert.StartsWith("MIT License\n\nPermission", row.GetProperty("text").GetString());
         Assert.Equal("Body", ui.GetProperty("licenseList").GetProperty("note").GetProperty("text").GetProperty("en-US").GetString());
 
-        // The same project without the inline style writes no list at all.
+        // The step style writes the style and the list as well.
+        p.Ui.LicenseStyle = "step";
+        ProjectSerializer.Save(p, path);
+        var step = await new PackageBuilder().BuildAsync(p, path, new BuildOptions { RuntimeRoot = RuntimeRoot });
+        Assert.True(step.Success, step.Error);
+        var stepUi = PackageInspector.Inspect(step.OutputPath!, verifyStreams: false).Header!.RootElement.GetProperty("ui");
+        Assert.Equal("step", stepUi.GetProperty("licenseStyle").GetString());
+        Assert.Equal("zstd", stepUi.GetProperty("licenseList").GetProperty("groups")[0].GetProperty("items")[0].GetProperty("name").GetString());
+
+        // The same project with the page style writes no list at all.
         p.Ui.LicenseStyle = "page";
         ProjectSerializer.Save(p, path);
         var page = await new PackageBuilder().BuildAsync(p, path, new BuildOptions { RuntimeRoot = RuntimeRoot });

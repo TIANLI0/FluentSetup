@@ -140,7 +140,7 @@
                             <TextBlock Text="{x:Bind VM.Errors.UiLicenseStyle, Mode=OneWay}" Style="{StaticResource FieldErrorStyle}" Visibility="{x:Bind local:Converters.VisibleIfText(VM.Errors.UiLicenseStyle), Mode=OneWay}" />
                         </StackPanel>
                         <ComboBox Grid.Column="2" Style="{StaticResource RowComboStyle}" SelectedIndex="{x:Bind VM.LicenseStyleIndex, Mode=TwoWay}" x:Uid="AppearanceLicenseStyleCombo">
-                            <ComboBoxItem x:Uid="LicenseStylePage" /><ComboBoxItem x:Uid="LicenseStyleInline" />
+                            <ComboBoxItem x:Uid="LicenseStylePage" /><ComboBoxItem x:Uid="LicenseStyleInline" /><ComboBoxItem x:Uid="LicenseStyleStep" />
                         </ComboBox>
                     </Grid>
                 </Border>

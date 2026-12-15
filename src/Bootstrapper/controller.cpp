@@ -479,8 +479,9 @@ json::Value Controller::Hello(const std::wstring& iconPath, const std::wstring& 
     ui.set("finishText", u["finishText"].asString());
     ui.set("bannerPath", bannerPath);
     // "inline": the first page says that installing accepts the license (with a link to read it) instead of a license
-    // page with an "I accept" box.
-    ui.set("licenseStyle", u["licenseStyle"].asString() == "inline" ? "inline" : "page");
+    // page with an "I accept" box. "step": the license is the second step, without the box (Install accepts it).
+    const std::string licenseStyle = u["licenseStyle"].asString() == "inline" ? "inline" : u["licenseStyle"].asString() == "step" ? "step" : "page";
+    ui.set("licenseStyle", licenseStyle);
     // The license is shown before a first install, or before every install when the package says so (e.g. an agreement
     // that changes between versions).
     if (mode_ == Mode::Install && (!existing_.product || u["licenseMode"].asString() == "always")) {
@@ -492,8 +493,9 @@ json::Value Controller::Hello(const std::wstring& iconPath, const std::wstring& 
         }
         const std::string tag = install::ClosestLanguage(WideToUtf8(strings_.Language()), tags);
         ui.set("licenseText", tag.empty() ? u["license"].asString() : u["licenses"][tag].asString());
-        // The list the first-page link opens instead of the one text (the text stays what quiet installs accept).
-        if (u["licenseStyle"].asString() == "inline" && u["licenseList"].isObject()) ui.set("licenseList", LicenseListFor(u["licenseList"], strings_.Language()));
+        // The list the first-page link (inline) or the license step opens instead of the one text (the text stays what
+        // quiet installs accept).
+        if (licenseStyle != "page" && u["licenseList"].isObject()) ui.set("licenseList", LicenseListFor(u["licenseList"], strings_.Language()));
     }
     // The first-page language picker: endonyms in the project's order (the label is the string label.language).
     ui.set("languagePicker", LanguagePicker());
