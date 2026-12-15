@@ -916,6 +916,8 @@ void MainWindow::ShowPage(Page page, bool keepFocus) {
         if (first.text) first.text.Focus(FocusState::Programmatic);
         else if (first.password) first.password.Focus(FocusState::Programmatic);
         else if (first.combo) first.combo.Focus(FocusState::Programmatic);
+    } else if (ReadingLicense()) {
+        SecondaryButton().Focus(FocusState::Programmatic);
     } else if (PrimaryButton().Visibility() == Visibility::Visible && PrimaryButton().IsEnabled()) {
         PrimaryButton().Focus(FocusState::Programmatic);
     } else if (CancelButton().Visibility() == Visibility::Visible && CancelButton().IsEnabled()) {
@@ -948,7 +950,8 @@ void MainWindow::UpdateFooter() {
             break;
         case Page::License:
             secondaryVisible = true;
-            secondary = Str("button.back");
+            secondary = Str(ReadingLicense() ? "license.backToSetup" : "button.back");
+            primaryVisible = !ReadingLicense();
             primary = PrimaryVerb();
             shield = NeedsElevation();
             primaryEnabled = (LicenseInline() || LicenseAccept().IsChecked().Value()) && pathOk_ && !pathDirty_ &&
@@ -970,9 +973,12 @@ void MainWindow::UpdateFooter() {
             }
             break;
     }
-    SetVisible(LaunchCheck(), beforeStart && LaunchOffered());
+    SetVisible(LaunchCheck(), beforeStart && LaunchOffered() && !ReadingLicense());
     SetVisible(ProgressPanel(), page_ == Page::Progress);
     SetVisible(SecondaryButton(), secondaryVisible);
+    // Reading an inline license: "Back to setup" is the only button, and the default one.
+    SecondaryButton().Style(RootGrid().Resources().Lookup(box_value(ReadingLicense() ? L"FooterAccentButtonStyle" : L"FooterButtonStyle")).as<Style>());
+    SetVisible(CancelButton(), !ReadingLicense());
     SecondaryButton().Content(box_value(secondary));
     SetVisible(PrimaryButton(), primaryVisible);
     PrimaryText().Text(primary);
@@ -1470,6 +1476,12 @@ void MainWindow::OnScopeChanged(IInspectable const&, SelectionChangedEventArgs c
     RequestPathCheck(userPickedPath_ ? installDir_ : Hello()["options"][scope == L"machine" ? "machineDir" : "userDir"].asWide());
 }
 void MainWindow::OnLicenseChanged(IInspectable const&, RoutedEventArgs const&) { UpdateFooter(); }
+
+void MainWindow::OnLicenseEscape(Xaml::Input::KeyboardAccelerator const&, Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args) {
+    if (!ReadingLicense()) return;  // license page in the flow: Esc is Cancel, as everywhere else
+    args.Handled(true);
+    ShowPage(licenseReturn_);
+}
 
 void MainWindow::OnBrowseClick(IInspectable const&, RoutedEventArgs const&) {
     com_ptr<IFileOpenDialog> dialog;

@@ -174,8 +174,9 @@
                                 <Button x:Name="UpdateButton" Click="OnUpdateClick" />
                             </InfoBar.ActionButton>
                         </InfoBar>
-                        <!-- ui.licenseStyle "inline": installing accepts the license, which this line links to (no license page). -->
-                        <TextBlock x:Name="LicenseInlineText" Style="{StaticResource SecondaryTextStyle}" Margin="0,16,0,0" Visibility="Collapsed" />
+                        <!-- ui.licenseStyle "inline": installing accepts the license, which this line links to (no license page).
+                             Body text like the rest of the page, not a caption: it is a condition of the install. -->
+                        <TextBlock x:Name="LicenseInlineText" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" Margin="0,16,0,0" Visibility="Collapsed" />
                         <InfoBar x:Name="WelcomeInfo" IsClosable="False" IsOpen="False" Margin="0,12,0,0" />
                         <InfoBar x:Name="RunningInfo" Severity="Warning" IsClosable="False" IsOpen="False" Margin="0,12,0,0" />
                         <InfoBar x:Name="WelcomeDirError" Severity="Error" IsClosable="False" IsOpen="False" Margin="0,12,0,0" />
@@ -203,6 +204,10 @@
 
         <!-- License: outside the scroller so the text can use all of the available height. -->
         <Grid x:Name="LicensePage" Grid.Row="1" Padding="32,8,32,4" RowSpacing="12" Visibility="Collapsed">
+            <!-- Inline style: Esc returns to the first page (Cancel is hidden there, see UpdateFooter). -->
+            <Grid.KeyboardAccelerators>
+                <KeyboardAccelerator Key="Escape" Invoked="OnLicenseEscape" />
+            </Grid.KeyboardAccelerators>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />

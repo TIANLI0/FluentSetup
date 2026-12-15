@@ -436,8 +436,9 @@ foreach ($ui in $FrontEnds) {
         Invoke-UiaButton -Root $w -Name $en.'license.inlineLink'
         Check "${ui}: inline license: the license can be read" { Find-Any $w @($en.'license.inlineSubtitle') }
         Check "${ui}: inline license: no accept box" { -not (Test-UiaElement -Root $w -Name $en.'license.accept') -and -not (Test-UiaElement -Root $w -Name ('&' + $en.'license.accept')) }
-        Invoke-UiaButton -Root $w -Name 'Back'
-        Check "${ui}: inline license: Back returns to the first page" { Find-Any $w @("Install $appName ${version}?") }
+        Check "${ui}: inline license: only the way back, no Install or Cancel" { -not (Test-UiaElement -Root $w -Name 'Install') -and -not (Test-UiaElement -Root $w -Name 'Cancel') }
+        Invoke-UiaButton -Root $w -Name $en.'license.backToSetup'
+        Check "${ui}: inline license: Back to setup returns to the first page" { Find-Any $w @("Install $appName ${version}?") }
     } finally {
         Stop-Tree $setup
     }

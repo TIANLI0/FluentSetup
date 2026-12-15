@@ -28,6 +28,8 @@ struct MainWindow : MainWindowT<MainWindow> {
     void UpdateNotice();
     const fsetup::json::Value* SelectedVariant() const;
     void OnLicenseChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
+    void OnLicenseEscape(winrt::Microsoft::UI::Xaml::Input::KeyboardAccelerator const&,
+                         winrt::Microsoft::UI::Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args);
 
 private:
     // One field of the Settings page. `ok` is the bootstrapper's verdict for the value shown (false while a check of a
@@ -82,6 +84,9 @@ private:
     [[nodiscard]] bool LicenseInline() const;
     // A license page the flow goes through ("page" style) before the install starts.
     [[nodiscard]] bool LicensePageInFlow() const { return ShowsLicense() && !LicenseInline(); }
+    // Inline style, license page: only for reading. One button, "Back to setup"; Install, Cancel and "launch when
+    // ready" are hidden there so it is clear the button closes the text, not the installer.
+    [[nodiscard]] bool ReadingLicense() const { return page_ == Page::License && LicenseInline(); }
     void BuildLinks();
     // Puts the link buttons into rows that fit `width` (WinUI has no wrap panel).
     void LayoutLinks(double width);
@@ -111,7 +116,7 @@ private:
 
     HWND hwnd_ = nullptr;
     Page page_ = Page::Welcome;
-    Page licenseReturn_ = Page::Welcome;  // inline license: the page "Back" returns to
+    Page licenseReturn_ = Page::Welcome;  // inline license: the page "Back to setup" returns to
     ResultKind result_ = ResultKind::None;
     bool cancellable_ = true;
     bool cancelRequested_ = false;

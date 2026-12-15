@@ -183,6 +183,9 @@ private:
     // ui.licenseStyle "inline": the first page links to the license; there is no license page in the flow.
     bool LicenseInline() const { return ShowsLicense() && hello_["ui"]["licenseStyle"].asString() == "inline"; }
     bool LicensePageInFlow() const { return ShowsLicense() && !LicenseInline(); }
+    // Inline style, license page: only for reading. One button, "Back to setup"; Install, Cancel and "launch when
+    // ready" are hidden there so it is clear the button closes the text, not the installer.
+    bool ReadingLicense() const { return page_ == Page::License && LicenseInline(); }
     bool HasLinks() const { return !hello_["links"].array().empty(); }
     int LinkHeight(int id, int width) const;
     bool LaunchOffered() const { return IsInstall() && hello_["options"]["launchAfter"]["visible"].asBool(); }
@@ -216,7 +219,7 @@ private:
     HICON iconLarge_ = nullptr;
     HICON iconSmall_ = nullptr;
     Page page_ = Page::Welcome;
-    Page licenseReturn_ = Page::Welcome;  // inline license: where "Back" goes
+    Page licenseReturn_ = Page::Welcome;  // inline license: where "Back to setup" goes
     ResultKind result_ = ResultKind::None;
     std::wstring scope_, installDir_, logPath_, baseInfo_;
     std::string variant_;
@@ -480,7 +483,7 @@ void Window::ApplyFonts() {
     set(kSignature, theme_.body);
     set(kRepairNote, theme_.caption);
     set(kLinks, theme_.body);
-    set(kLicenseInline, theme_.caption);
+    set(kLicenseInline, theme_.body);
     for (size_t i = 0; i < Inputs().size(); ++i) {
         for (const InputPart part : {kInputLabel, kInputControl}) ::SendMessageW(InputCtl(i, part), WM_SETFONT, reinterpret_cast<WPARAM>(theme_.body), FALSE);
         for (const InputPart part : {kInputDescription, kInputError}) ::SendMessageW(InputCtl(i, part), WM_SETFONT, reinterpret_cast<WPARAM>(theme_.caption), FALSE);
@@ -769,6 +772,7 @@ void Window::ShowPage(Page p, bool keepFocus) {
     ::InvalidateRect(hwnd_, nullptr, TRUE);
     if (keepFocus) return;
     if (inputs && !Inputs().empty()) ::SetFocus(InputCtl(0, kInputControl));
+    else if (ReadingLicense()) ::SetFocus(Ctl(kSecondary));
     else ::SetFocus(Visible(IDOK) && ::IsWindowEnabled(Ctl(IDOK)) ? Ctl(IDOK) : Ctl(IDCANCEL));
 }
 
@@ -797,7 +801,8 @@ void Window::UpdateFooter() {
             break;
         case Page::License:
             secondary = true;
-            secondaryText = S("button.back");
+            secondaryText = S(ReadingLicense() ? "license.backToSetup" : "button.back");
+            primary = !ReadingLicense();
             primaryText = PrimaryVerb();
             shield = NeedsElevation();
             primaryEnabled = (LicenseInline() || Checked(kLAccept)) && pathOk_ && (!HasInputsPage() || InputsValid());
@@ -811,7 +816,7 @@ void Window::UpdateFooter() {
             primaryText = result_ == ResultKind::Success ? S("button.launch") : S("button.retry");
             break;
     }
-    Show(kLaunch, beforeStart && LaunchOffered());
+    Show(kLaunch, beforeStart && LaunchOffered() && !ReadingLicense());
     for (int id : {kPStage, kPPercent, kPBar, kPDetail}) Show(id, page_ == Page::Progress);
     Show(kSecondary, secondary);
     SetText(kSecondary, secondaryText);
@@ -819,7 +824,10 @@ void Window::UpdateFooter() {
     SetText(IDOK, primaryText);
     ::EnableWindow(Ctl(IDOK), primaryEnabled);
     Button_SetElevationRequiredState(Ctl(IDOK), shield);
-    Show(IDCANCEL, true);
+    // Reading an inline license: "Back to setup" is the only button and the default one (Enter); Esc also goes back.
+    ::SendMessageW(Ctl(kSecondary), BM_SETSTYLE, ReadingLicense() ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON, TRUE);
+    ::SendMessageW(Ctl(IDOK), BM_SETSTYLE, ReadingLicense() ? BS_PUSHBUTTON : BS_DEFPUSHBUTTON, TRUE);
+    Show(IDCANCEL, !ReadingLicense());
     SetText(IDCANCEL, cancelText);
     ::EnableWindow(Ctl(IDCANCEL), page_ != Page::Progress || (cancellable_ && !cancelRequested_));
     Layout();
@@ -1816,7 +1824,7 @@ LRESULT Window::Handle(UINT m, WPARAM w, LPARAM l) {
             if (id == kInfo) brush = theme_.infoBrush(), bg = c.infoFill;
             if (id == kLText || id == kResultDetail || inputPart == kInputControl || id == kLanguage || m == WM_CTLCOLORLISTBOX) brush = theme_.editBrush(), bg = c.editFill;
             if (id == kLblPublisher || id == kLblVersion || id == kLblLocation || id == kLblSize || id == kLblLanguage || id == kOScopeLabel || id == kOVariantLabel || id == kOVariantDesc || id == kUserDataPaths || id == kDescription || id == kPDetail || id == kPPercent || id == kResultCode || id == kRepairNote || inputPart == kInputDescription) fg = c.textSecondary;
-            if (id == kSignature || id == kLicenseInline) fg = c.textSecondary;
+            if (id == kSignature) fg = c.textSecondary;
             if (id == kDirError || inputPart == kInputError) fg = c.critical;
             ::SetTextColor(dc, fg);
             ::SetBkColor(dc, bg);
@@ -1851,10 +1859,11 @@ LRESULT Window::Handle(UINT m, WPARAM w, LPARAM l) {
             }
             break;
         case DM_GETDEFID:
-            return MAKELRESULT(IDOK, DC_HASDEFID);
+            return MAKELRESULT(ReadingLicense() ? kSecondary : IDOK, DC_HASDEFID);
         case WM_COMMAND: {
             const int id = LOWORD(w), code = HIWORD(w);
-            if (id == IDOK && Visible(IDOK) && ::IsWindowEnabled(Ctl(IDOK))) OnPrimary();
+            if (ReadingLicense() && id == IDCANCEL) OnSecondary();  // Esc: back to the first page, not "close the installer"
+            else if (id == IDOK && Visible(IDOK) && ::IsWindowEnabled(Ctl(IDOK))) OnPrimary();
             else if (id == IDCANCEL) RequestClose();
             else if (id == kSecondary) OnSecondary();
             else if (id == kChange) Browse();

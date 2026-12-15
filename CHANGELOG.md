@@ -18,6 +18,13 @@ release workflow publishes the section of the pushed tag as the release notes.
   switching the language changes the texts of the existing controls instead of building the page again: nothing
   blinks, and the values, focus and selection stay.
 
+### Changed
+
+- `ui.licenseStyle: "inline"`: the license opened from the first-page link is only for reading. Its one button is
+  **Back to setup** (new string `license.backToSetup`; Esc does the same); Install, Cancel and "launch when ready"
+  are not shown there, so the button cannot be taken for leaving the installer. The sentence with the link on the
+  first page uses the body text of the page instead of the smaller grey caption.
+
 ## [1.6.1] - 2026-12-01
 
 ### Fixed
