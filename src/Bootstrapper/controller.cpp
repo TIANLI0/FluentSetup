@@ -449,7 +449,7 @@ json::Value Controller::Hello(const std::wstring& iconPath, const std::wstring& 
         const std::string tag = install::ClosestLanguage(WideToUtf8(strings_.Language()), tags);
         ui.set("licenseText", tag.empty() ? u["license"].asString() : u["licenses"][tag].asString());
     }
-    // The first-page language picker: endonyms in the project's order. The label is not translated on purpose.
+    // The first-page language picker: endonyms in the project's order (the label is the string label.language).
     ui.set("languagePicker", LanguagePicker());
     json::Value languages = json::Value::MakeArray();
     if (LanguagePicker()) {

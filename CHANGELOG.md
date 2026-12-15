@@ -13,7 +13,10 @@ release workflow publishes the section of the pushed tag as the release notes.
   (the languages on offer, built-in or with package strings) and `ui.languagePicker` (`false` hides the picker); with
   `ui.languages` set, `ui.defaultLanguage` and the Windows display languages pick only from the list. The Builder has
   fields for both, and checks them (FS1316 unknown language, FS1317 listed twice, FS1318 `defaultLanguage` not in the
-  list). A package can name its own languages with `language.name` in `ui.strings`.
+  list). A package can name its own languages with `language.name` in `ui.strings`. The picker is as wide as the
+  longest language name, its label is the string `label.language` (translated, and overridable in `ui.strings`), and
+  switching the language changes the texts of the existing controls instead of building the page again: nothing
+  blinks, and the values, focus and selection stay.
 
 ## [1.6.1] - 2026-12-01
 
